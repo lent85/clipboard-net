@@ -1,0 +1,48 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Build installer: Windows x64 (MSI + NSIS)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/tauri-build.mjs",
+      "cwd": "${workspaceFolder}",
+      "args": ["--target", "x86_64-pc-windows-msvc", "--bundles", "msi,nsis"],
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": false
+    },
+    {
+      "name": "Build installer: Windows ARM64 (NSIS)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/tauri-build.mjs",
+      "cwd": "${workspaceFolder}",
+      "args": ["--target", "aarch64-pc-windows-msvc", "--bundles", "nsis"],
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": false
+    },
+    {
+      "name": "Build installer: Ubuntu / Linux (DEB)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/tauri-build.mjs",
+      "cwd": "${workspaceFolder}",
+      "args": ["--bundles", "deb"],
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": false
+    },
+    {
+      "name": "Build package: Linux (AppImage)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/tauri-build.mjs",
+      "cwd": "${workspaceFolder}",
+      "args": ["--bundles", "appimage"],
+      "env": {
+        "APPIMAGE_EXTRACT_AND_RUN": "1"
+      },
+      "console": "integratedTerminal",
+      "autoAttachChildProcesses": false
+    }
+  ]
+}

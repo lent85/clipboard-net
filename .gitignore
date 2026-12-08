@@ -25,6 +25,7 @@ hub-certs/
 # Editors & IDEs
 .vscode/*
 !.vscode/extensions.json
+!.vscode/launch.json
 .idea/
 *.swp
 *.swo
