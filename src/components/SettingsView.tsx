@@ -10,6 +10,7 @@ import {
   Terminal,
 } from "lucide-react";
 import type { AppConfig, TelemetrySnapshot, ThemeMode } from "../types";
+import { CustomSelect } from "./CustomSelect";
 
 interface Props {
   config: AppConfig;
@@ -84,7 +85,7 @@ export function SettingsView({
                   identity: { ...draft.identity, device_name: e.target.value },
                 })
               }
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-950"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </label>
 
@@ -92,21 +93,22 @@ export function SettingsView({
             <span className="font-semibold text-slate-700 dark:text-slate-300">
               Theme
             </span>
-            <select
+            <CustomSelect
+              className="mt-1"
               value={draft.ui.theme}
-              onChange={(e) => {
+              options={[
+                { value: "dark", label: "Dark" },
+                { value: "light", label: "Light" },
+                { value: "system", label: "System" },
+              ]}
+              onChange={(theme) => {
                 const next = {
                   ...draft,
-                  ui: { ...draft.ui, theme: e.target.value as ThemeMode },
+                  ui: { ...draft.ui, theme: theme as ThemeMode },
                 };
                 commit(next);
               }}
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-950"
-            >
-              <option value="dark">Dark</option>
-              <option value="light">Light</option>
-              <option value="system">System</option>
-            </select>
+            />
           </label>
         </div>
 
@@ -185,7 +187,9 @@ export function SettingsView({
 
         <div className="grid gap-3 sm:grid-cols-3 text-xs">
           <label className="block">
-            <span className="font-semibold">Auto-Accept File Limit (MB)</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-300">
+              Auto-Accept File Limit (MB)
+            </span>
             <input
               type="number"
               min={1}
@@ -199,11 +203,13 @@ export function SettingsView({
                   },
                 })
               }
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </label>
           <label className="block">
-            <span className="font-semibold">Max Inline Image (MB)</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-300">
+              Max Inline Image (MB)
+            </span>
             <input
               type="number"
               min={1}
@@ -217,11 +223,13 @@ export function SettingsView({
                   },
                 })
               }
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </label>
           <label className="block">
-            <span className="font-semibold">History Retention</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-300">
+              History Retention
+            </span>
             <input
               type="number"
               min={10}
@@ -235,14 +243,16 @@ export function SettingsView({
                   },
                 })
               }
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </label>
         </div>
 
         <div className="mt-3 flex flex-wrap items-end gap-2 text-xs">
           <label className="flex-1 block">
-            <span className="font-semibold">Received Files Folder</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-300">
+              Received Files Folder
+            </span>
             <input
               value={draft.ui.download_dir}
               onChange={(e) =>
@@ -251,7 +261,7 @@ export function SettingsView({
                   ui: { ...draft.ui, download_dir: e.target.value },
                 })
               }
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </label>
           <button
@@ -263,7 +273,7 @@ export function SettingsView({
                 commit(next);
               }
             }}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <FolderOpen className="h-3.5 w-3.5" />
             Browse
@@ -313,20 +323,20 @@ export function SettingsView({
             }}
             className="h-4 w-4 accent-cyan-500"
           />
-          <span>
+          <span className="text-slate-700 dark:text-slate-200">
             Skip sensitive password-manager text secrets (KeePassXC / KDE / macOS Concealed / Windows ExcludeClipboardContent; images & files are never blocked)
           </span>
         </label>
 
         <label className="block text-xs">
-          <span className="font-semibold">
+          <span className="font-semibold text-slate-700 dark:text-slate-300">
             Blocked Regex Patterns (one per line, e.g. <code>^ghp_[A-Za-z0-9]+</code>)
           </span>
           <textarea
             rows={3}
             value={patternsText}
             onChange={(e) => setPatternsText(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+            className="mt-1 w-full rounded-lg border border-slate-300 bg-white p-2.5 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
         </label>
         <div className="mt-2 flex items-center justify-between">
@@ -377,20 +387,20 @@ export function SettingsView({
 
         <div className="mb-3 grid gap-2 rounded-xl bg-slate-100 p-3 text-xs sm:grid-cols-3 dark:bg-slate-950">
           <div>
-            <span className="text-slate-400">Clipboard Backend:</span>{" "}
+            <span className="text-slate-500 dark:text-slate-400">Clipboard Backend:</span>{" "}
             <strong className="text-slate-800 dark:text-slate-100">
               {snapshot.clipboard_health.backend_name}
             </strong>
           </div>
           <div>
-            <span className="text-slate-400">Display Session:</span>{" "}
+            <span className="text-slate-500 dark:text-slate-400">Display Session:</span>{" "}
             <strong className="text-slate-800 dark:text-slate-100">
               {snapshot.clipboard_health.session_type}
             </strong>
           </div>
           <div className="flex items-center gap-1">
             <Activity className="h-3.5 w-3.5 text-cyan-500" />
-            <span>{snapshot.clipboard_health.detail}</span>
+            <span className="text-slate-700 dark:text-slate-200">{snapshot.clipboard_health.detail}</span>
           </div>
         </div>
 

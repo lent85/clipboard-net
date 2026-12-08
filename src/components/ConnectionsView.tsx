@@ -437,7 +437,7 @@ export function ConnectionsView({
                 onChange={(e) =>
                   setHubDraft({ ...hubDraft, port: Number(e.target.value) || 48220 })
                 }
-                className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+                className="mt-0.5 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
               />
             </label>
             <label className="flex items-end gap-2 pb-1">
@@ -464,7 +464,7 @@ export function ConnectionsView({
             <button
               type="button"
               onClick={() => copyText("hub_sec", hubDraft.room_secret)}
-              className="rounded-lg border border-slate-300 px-2 py-1 text-xs hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+              className="rounded-lg border border-slate-300 px-2 py-1 text-xs text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
               title="Copy Hub Secret"
             >
               {copiedKey === "hub_sec" ? (
@@ -738,7 +738,7 @@ export function ConnectionsView({
                 <input
                   value={profName}
                   onChange={(e) => setProfName(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 dark:border-slate-700 dark:bg-slate-950"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                 />
               </label>
 
@@ -746,30 +746,36 @@ export function ConnectionsView({
                 <>
                   <div className="grid grid-cols-3 gap-2">
                     <label className="col-span-2 block">
-                      <span className="font-semibold">Peer IP / Tailscale Host</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        Peer IP / Tailscale Host
+                      </span>
                       <input
                         value={dpHost}
                         onChange={(e) => setDpHost(e.target.value)}
                         placeholder="100.64.0.12 or 192.168.1.50"
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                       />
                     </label>
                     <label className="block">
-                      <span className="font-semibold">Port</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        Port
+                      </span>
                       <input
                         type="number"
                         value={dpPort}
                         onChange={(e) => setDpPort(Number(e.target.value))}
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                       />
                     </label>
                   </div>
                   <label className="block">
-                    <span className="font-semibold">Shared Secret</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      Shared Secret
+                    </span>
                     <input
                       value={dpSecret}
                       onChange={(e) => setDpSecret(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                     />
                   </label>
                   <label className="flex items-center gap-2">
@@ -779,7 +785,9 @@ export function ConnectionsView({
                       onChange={(e) => setDpTls(e.target.checked)}
                       className="accent-cyan-500"
                     />
-                    <span>Use TLS (wss://)</span>
+                    <span className="text-slate-700 dark:text-slate-200">
+                      Use TLS (wss://)
+                    </span>
                   </label>
                 </>
               )}
@@ -787,32 +795,36 @@ export function ConnectionsView({
               {mode === "external_hub" && (
                 <>
                   <label className="block">
-                    <span className="font-semibold">Hub WebSocket URL</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      Hub WebSocket URL
+                    </span>
                     <input
                       value={hubUrl}
                       onChange={(e) => setHubUrl(e.target.value)}
                       placeholder="wss://hub.example.com:48220"
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                     />
                   </label>
                   <label className="block">
-                    <span className="font-semibold">Hub / Room E2EE Secret</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      Hub / Room E2EE Secret
+                    </span>
                     <input
                       value={hubSecret}
                       onChange={(e) => setHubSecret(e.target.value)}
                       placeholder="Shared secret for encryption & hub auth"
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                     />
                   </label>
                   <label className="block">
-                    <span className="font-semibold">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
                       Self-Signed TLS Fingerprint (optional)
                     </span>
                     <input
                       value={hubFp}
                       onChange={(e) => setHubFp(e.target.value)}
                       placeholder="SHA-256 hex (click Test to auto-detect)"
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                     />
                   </label>
                 </>
@@ -821,28 +833,30 @@ export function ConnectionsView({
               {mode === "wan_relay" && (
                 <>
                   <label className="block">
-                    <span className="font-semibold">Relay Server URL</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      Relay Server URL
+                    </span>
                     <input
                       value={relayUrl}
                       onChange={(e) => setRelayUrl(e.target.value)}
                       placeholder="wss://your-relay-host:48220"
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                     />
                   </label>
                   <label className="block">
-                    <span className="font-semibold">
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
                       Zero-Knowledge E2EE Room Code
                     </span>
                     <div className="mt-1 flex gap-2">
                       <input
                         value={roomCode}
                         onChange={(e) => setRoomCode(e.target.value)}
-                        className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                        className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                       />
                       <button
                         type="button"
                         onClick={async () => setRoomCode(await onGenerateRoomCode())}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-2.5 py-1.5 font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         <RefreshCw className="h-3.5 w-3.5" />
                         Generate
@@ -856,69 +870,83 @@ export function ConnectionsView({
                 <>
                   <div className="grid grid-cols-3 gap-2">
                     <label className="col-span-2 block">
-                      <span className="font-semibold">SSH Bastion / Server Host</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        SSH Bastion / Server Host
+                      </span>
                       <input
                         value={sshHost}
                         onChange={(e) => setSshHost(e.target.value)}
                         placeholder="bastion.company.com"
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                       />
                     </label>
                     <label className="block">
-                      <span className="font-semibold">SSH Port</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        SSH Port
+                      </span>
                       <input
                         type="number"
                         value={sshPort}
                         onChange={(e) => setSshPort(Number(e.target.value))}
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                       />
                     </label>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <label className="block">
-                      <span className="font-semibold">SSH User (optional)</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        SSH User (optional)
+                      </span>
                       <input
                         value={sshUser}
                         onChange={(e) => setSshUser(e.target.value)}
                         placeholder="ubuntu"
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                       />
                     </label>
                     <label className="block">
-                      <span className="font-semibold">Identity Key Path (optional)</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        Identity Key Path (optional)
+                      </span>
                       <input
                         value={sshKeyPath}
                         onChange={(e) => setSshKeyPath(e.target.value)}
                         placeholder="~/.ssh/id_ed25519"
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                       />
                     </label>
                   </div>
                   <div className="grid grid-cols-3 gap-2">
                     <label className="col-span-2 block">
-                      <span className="font-semibold">Remote Hub Host</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        Remote Hub Host
+                      </span>
                       <input
                         value={sshRemoteHost}
                         onChange={(e) => setSshRemoteHost(e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                       />
                     </label>
                     <label className="block">
-                      <span className="font-semibold">Remote Port</span>
+                      <span className="font-semibold text-slate-700 dark:text-slate-300">
+                        Remote Port
+                      </span>
                       <input
                         type="number"
                         value={sshRemotePort}
                         onChange={(e) => setSshRemotePort(Number(e.target.value))}
-                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                        className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                       />
                     </label>
                   </div>
                   <label className="block">
-                    <span className="font-semibold">Room Secret</span>
+                    <span className="font-semibold text-slate-700 dark:text-slate-300">
+                      Room Secret
+                    </span>
                     <input
                       value={sshSecret}
                       onChange={(e) => setSshSecret(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono dark:border-slate-700 dark:bg-slate-950"
+                      className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-mono text-slate-900 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
                     />
                   </label>
                 </>
@@ -968,7 +996,7 @@ export function ConnectionsView({
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
-                  className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                 >
                   Cancel
                 </button>

@@ -19,6 +19,7 @@ import type {
   TelemetrySnapshot,
 } from "../types";
 import { formatBytes, osLabel } from "../api";
+import { CustomSelect } from "./CustomSelect";
 import { IncomingPairCard } from "./PendingPairsPanel";
 
 interface Props {
@@ -306,24 +307,26 @@ export function DevicesView({
                     {tp.fingerprint}
                   </span>
 
-                  <select
+                  <CustomSelect
+                    size="sm"
+                    align="right"
+                    className="min-w-[120px]"
                     value={tp.direction_override ?? "inherit"}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    options={[
+                      { value: "inherit", label: "Global Mode" },
+                      { value: "bidirectional", label: "Bidirectional" },
+                      { value: "send_only", label: "Send Only" },
+                      { value: "receive_only", label: "Receive Only" },
+                      { value: "paused", label: "Paused" },
+                    ]}
+                    onChange={(val) => {
                       onUpdatePeerSettings(
                         tp.device_id,
                         tp.muted,
                         val === "inherit" ? null : (val as SyncDirection)
                       );
                     }}
-                    className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
-                  >
-                    <option value="inherit">Global Mode</option>
-                    <option value="bidirectional">Bidirectional</option>
-                    <option value="send_only">Send Only</option>
-                    <option value="receive_only">Receive Only</option>
-                    <option value="paused">Paused</option>
-                  </select>
+                  />
                 </div>
               </div>
             );
@@ -351,7 +354,7 @@ export function DevicesView({
               value={manualAddr}
               onChange={(e) => setManualAddr(e.target.value)}
               placeholder="Manual IP:Port (e.g. 192.168.1.50:48215)"
-              className="w-60 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              className="w-64 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-800 placeholder:text-slate-400 focus:border-cyan-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
             <button
               type="button"
@@ -457,7 +460,7 @@ export function DevicesView({
                     type="button"
                     disabled={busy}
                     onClick={handleCancelOutbound}
-                    className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                   >
                     Cancel Request
                   </button>
@@ -491,7 +494,7 @@ export function DevicesView({
                     type="button"
                     disabled={busy}
                     onClick={handleCancelOutbound}
-                    className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                   >
                     Cancel
                   </button>

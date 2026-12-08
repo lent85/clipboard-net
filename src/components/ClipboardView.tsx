@@ -393,7 +393,7 @@ export function ClipboardView({
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                   Clipboard Item Detail
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
                   {previewEntry.is_local ? "This device" : previewEntry.origin_device_name} ·{" "}
                   {formatBytes(previewEntry.byte_len)}
                 </p>

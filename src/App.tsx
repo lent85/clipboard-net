@@ -181,6 +181,7 @@ export function App() {
         config.ui.theme === "dark" ||
         (config.ui.theme === "system" && prefersDark);
       document.documentElement.classList.toggle("dark", isDark);
+      document.documentElement.style.colorScheme = isDark ? "dark" : "light";
     };
     apply();
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
