@@ -18,9 +18,9 @@
     "tauri:build": "node scripts/tauri-build.mjs"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-autostart": "^2.3.0",
-    "@tauri-apps/plugin-dialog": "^2.2.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-notification": "^2.2.0",
     "@tauri-apps/plugin-opener": "^2.2.0",
     "lucide-react": "^0.511.0",
@@ -30,9 +30,9 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.4",
-    "@tauri-apps/cli": "^2.5.0",
+    "@tauri-apps/cli": "^2.13.0",
     "@types/qrcode": "^1.5.5",
-    "@types/react": "^19.1.2",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
     "tailwindcss": "^4.1.4",
