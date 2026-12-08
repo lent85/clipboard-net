@@ -1,4 +1,5 @@
 mod commands;
+mod single_instance;
 mod tray;
 
 use async_trait::async_trait;
@@ -70,19 +71,21 @@ pub fn run() {
         )
         .try_init();
 
-    let paths = AppPaths::resolve().expect("Failed to resolve application directories");
     let start_minimized = std::env::args().any(|a| a == "--minimized");
 
-    let engine = tauri::async_runtime::block_on(async {
-        SyncEngine::start(paths, Some(Arc::new(ClipnetEmbeddedHubProvider)), true).await
-    })
-    .expect("Failed to start ClipboardNet SyncEngine");
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        tracing::info!(
+            args = ?args,
+            "Secondary ClipboardNet instance detected; keeping primary instance active"
+        );
+        if single_instance::should_show_window(&args) {
+            tray::show_main_window(app);
+        }
+    }));
 
-    let engine_setup = engine.clone();
-    let engine_exit = engine.clone();
-    let tray_ctrl = Arc::new(TrayController::new());
-
-    tauri::Builder::default()
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
@@ -90,11 +93,10 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec!["--minimized"]),
         ))
-        .manage(AppState {
-            engine: engine.clone(),
-        })
         .setup(move |app| {
             let app_handle = app.handle().clone();
+            let engine_setup = app.state::<AppState>().engine.clone();
+            let tray_ctrl = Arc::new(TrayController::new());
             init_tray(&app_handle, engine_setup.clone())?;
 
             // Show or hide initial window based on config or --minimized flag
@@ -168,9 +170,12 @@ pub fn run() {
 
             Ok(())
         })
-        .on_window_event(move |window, event| {
+        .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                let eng = window.state::<AppState>().engine.clone();
+                let Some(state) = window.try_state::<AppState>() else {
+                    return;
+                };
+                let eng = state.engine.clone();
                 let minimize = tauri::async_runtime::block_on(async move {
                     eng.get_config().await.ui.minimize_to_tray
                 });
@@ -178,7 +183,7 @@ pub fn run() {
                     api.prevent_close();
                     let _ = window.hide();
                 } else {
-                    let eng_s = engine_exit.clone();
+                    let eng_s = state.engine.clone();
                     tauri::async_runtime::block_on(async move {
                         eng_s.shutdown().await;
                     });
@@ -223,6 +228,50 @@ pub fn run() {
             commands::open_path_in_os,
             commands::export_diagnostics,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running ClipboardNet");
+        .build(tauri::generate_context!())
+        .expect("error while building ClipboardNet");
+
+    let paths = AppPaths::resolve().expect("Failed to resolve application directories");
+    let instance_lock = match single_instance::InstanceLock::try_acquire(&paths.data_dir) {
+        Ok(Some(lock)) => Some(lock),
+        Ok(None) => {
+            tracing::info!(
+                "Another ClipboardNet instance already holds the instance lock; exiting duplicate process"
+            );
+            app.cleanup_before_exit();
+            return;
+        }
+        Err(err) => {
+            tracing::warn!(
+                "Could not acquire instance lock file ({err}); continuing with single-instance plugin"
+            );
+            None
+        }
+    };
+
+    let engine = tauri::async_runtime::block_on(async {
+        SyncEngine::start(paths, Some(Arc::new(ClipnetEmbeddedHubProvider)), true).await
+    })
+    .expect("Failed to start ClipboardNet SyncEngine");
+
+    app.manage(AppState { engine });
+    app.manage(single_instance::InstanceLockState::new(instance_lock));
+
+    app.run(|app_handle, event| match event {
+        tauri::RunEvent::Exit => {
+            if let Some(lock_state) = app_handle.try_state::<single_instance::InstanceLockState>() {
+                lock_state.release();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        tauri::RunEvent::Reopen {
+            has_visible_windows,
+            ..
+        } => {
+            if !has_visible_windows {
+                tray::show_main_window(app_handle);
+            }
+        }
+        _ => {}
+    });
 }
