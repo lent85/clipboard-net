@@ -29,7 +29,7 @@ function parseSemverTriple(version, label) {
 
 /**
  * Resolve the Tauri package/installer version for local builds and CI workflows.
- * Uses MAJOR.MINOR.<commit_count> on branch builds for monotonic OS upgrades,
+ * Uses MAJOR.MINOR.<base_patch + commit_count> on branch builds for monotonic OS upgrades,
  * and exact X.Y.Z when building from a v* release tag or explicit override.
  */
 export function resolveBuildVersion({ env = process.env, cwd = process.cwd() } = {}) {
@@ -114,10 +114,10 @@ export function resolveBuildVersion({ env = process.env, cwd = process.cwd() } =
         "[clipnet] Warning: git repository is shallow; commit count may be inaccurate. Use fetch-depth: 0 in CI.\n"
       );
     }
-    const patch = Math.max(base.patch, commitCount);
+    const patch = base.patch + commitCount;
     if (patch > MAX_MSI_PATCH) {
       throw new Error(
-        `Resolved patch version ${patch} exceeds Windows MSI 16-bit limit (${MAX_MSI_PATCH}). Bump MAJOR.MINOR in src-tauri/tauri.conf.json.`
+        `Resolved patch version ${patch} exceeds Windows MSI 16-bit limit (${MAX_MSI_PATCH}). The versioning scheme must be revised before producing another MSI.`
       );
     }
     return {

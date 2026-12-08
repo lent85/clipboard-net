@@ -16,7 +16,7 @@ use chrono::Utc;
 use futures_util::{SinkExt, StreamExt};
 use p2p_server::{
     emit_pending_pairs, start_p2p_server, IncomingPairStatus, IncomingPairUi, P2pServerEvent,
-    P2pServerHandle, PairResponseAction, DIRECT_PAIR_KEY_TOKEN, PAIR_TIMEOUT_SECS,
+    P2pServerHandle, PairResponseAction, PAIR_TIMEOUT_SECS,
 };
 use serde::{Deserialize, Serialize};
 use ssh_tunnel::{start_ssh_tunnel, SshTunnelSpec};
@@ -1135,25 +1135,12 @@ impl TransportManager {
                                     WireFrame::PairResult {
                                         accepted: true,
                                         direct_accept,
-                                        peer_secret_encrypted,
                                         ..
                                     } => {
                                         let secret_res = if direct_accept {
-                                            match (
-                                                derive_pairing_key(DIRECT_PAIR_KEY_TOKEN, &nonce_a, &nonce_b),
-                                                peer_secret_encrypted,
-                                            ) {
-                                                (Ok(k), Some(env)) => {
-                                                    decrypt_bytes(&k, b"clipnet-pair-direct-v1", &env)
-                                                        .map_err(|e| e.to_string())
-                                                        .and_then(|bytes| String::from_utf8(bytes).map_err(|e| e.to_string()))
-                                                }
-                                                _ => Err("Missing encrypted direct pairing secret".to_string()),
-                                            }
+                                            Err("Direct pairing is unavailable. Use PIN verification.".to_string())
                                         } else {
-                                            pending_pin_secret
-                                                .take()
-                                                .ok_or_else(|| "Missing local pairing secret".to_string())
+                                            pending_pin_secret.take().ok_or_else(|| "Missing local pairing secret".to_string())
                                         };
 
                                         match secret_res {
@@ -1289,7 +1276,7 @@ impl TransportManager {
             entry.ui.expires_at_ms = now_ms + (PAIR_TIMEOUT_SECS as i64 * 1000);
             entry.deadline = tokio::time::Instant::now() + Duration::from_secs(PAIR_TIMEOUT_SECS);
         }
-        entry.notify.notify_waiters();
+        entry.notify.notify_one();
         emit_pending_pairs(&pending, &handle.state.evt_tx);
         Ok(())
     }

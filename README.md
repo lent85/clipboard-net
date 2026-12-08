@@ -53,7 +53,7 @@ sudo apt update && sudo apt install -y \
   libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
 ```
 
-Chạy test & build (tự động gắn version `MAJOR.MINOR.<commit_count>` để nâng cấp đè bản cũ):
+Chạy test & build (tự động gắn version `MAJOR.MINOR.<base_patch + commit_count>` để nâng cấp đè bản cũ):
 ```bash
 npm install
 npm run build

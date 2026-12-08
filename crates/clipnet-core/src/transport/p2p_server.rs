@@ -1,7 +1,7 @@
 use crate::config::TrustedPeer;
 use crate::crypto::{
     compute_auth_proof, decrypt_bytes, derive_key, derive_pairing_key, encrypt_bytes,
-    generate_nonce_hex, generate_pin, generate_secret_hex, DeviceIdentity, EncryptedEnvelope,
+    generate_nonce_hex, generate_pin, DeviceIdentity, EncryptedEnvelope,
 };
 use crate::protocol::{PeerInfo, SyncPayload, WireFrame, PROTOCOL_VERSION};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -324,7 +324,7 @@ async fn handle_pair_flow(
         os: id_now.os.clone(),
         fingerprint: id_now.fingerprint(),
         nonce_hex: nonce_b.clone(),
-        requires_pin: false,
+        requires_pin: true,
     };
     if let Ok(txt) = serde_json::to_string(&challenge) {
         if sender.send(Message::Text(txt.into())).await.is_err() {
@@ -399,14 +399,7 @@ async fn handle_pair_flow(
             break;
         };
 
-        if should_notify_pin {
-            let mode_frame = WireFrame::PairModeSelected { requires_pin: true };
-            if let Ok(txt) = serde_json::to_string(&mode_frame) {
-                if sender.send(Message::Text(txt.into())).await.is_err() {
-                    break;
-                }
-            }
-        }
+        let _ = should_notify_pin;
 
         match action {
             Some(PairResponseAction::Reject) => {
@@ -423,40 +416,16 @@ async fn handle_pair_flow(
                 break;
             }
             Some(PairResponseAction::AcceptDirect) => {
-                let Ok(direct_key) = derive_pairing_key(DIRECT_PAIR_KEY_TOKEN, &nonce_a, &nonce_b)
-                else {
-                    break;
-                };
-                let shared_secret = generate_secret_hex();
-                let Ok(env) = encrypt_bytes(
-                    &direct_key,
-                    b"clipnet-pair-direct-v1",
-                    shared_secret.as_bytes(),
-                ) else {
-                    break;
-                };
                 let res = WireFrame::PairResult {
-                    accepted: true,
-                    reason: None,
-                    peer_secret_encrypted: Some(env),
-                    direct_accept: true,
+                    accepted: false,
+                    reason: Some("PIN verification is required".to_string()),
+                    peer_secret_encrypted: None,
+                    direct_accept: false,
                     retryable: false,
                 };
                 if let Ok(txt) = serde_json::to_string(&res) {
                     let _ = sender.send(Message::Text(txt.into())).await;
                 }
-                let trusted = TrustedPeer {
-                    device_id: peer_info.device_id,
-                    device_name: peer_info.device_name.clone(),
-                    os: peer_info.os.clone(),
-                    fingerprint: peer_info.fingerprint.clone(),
-                    shared_secret,
-                    last_addr: Some(addr.ip().to_string()),
-                    muted: false,
-                    direction_override: None,
-                    paired_at_ms: Utc::now().timestamp_millis(),
-                };
-                let _ = state.evt_tx.send(P2pServerEvent::PeerPaired(trusted));
                 break;
             }
             Some(PairResponseAction::RequirePin) => {

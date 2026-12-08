@@ -243,9 +243,8 @@ pub fn spawn_linux_clipboard(
             })
             .ok();
     } else if has_wl_clipboard() {
-        let _ = skip_password_managers;
         tokio::spawn(async move {
-            run_wl_clipboard_fallback(cmd_rx, evt_tx, session).await;
+            run_wl_clipboard_fallback(cmd_rx, evt_tx, session, skip_password_managers).await;
         });
     } else {
         let _ = evt_tx.send(ClipboardEvent::HealthChanged(ClipboardHealth {
@@ -516,13 +515,7 @@ fn read_x11_clipboard(
         .map(|&c| u32::from_ne_bytes(c))
         .collect();
 
-    let has_files_or_image = target_atoms.contains(&atoms.gnome_copied_files)
-        || target_atoms.contains(&atoms.uri_list)
-        || target_atoms.contains(&atoms.image_png)
-        || target_atoms.contains(&atoms.image_bmp)
-        || target_atoms.contains(&atoms.image_jpeg);
-
-    if skip_password_managers && !has_files_or_image {
+    if skip_password_managers {
         let mut target_names = Vec::with_capacity(target_atoms.len());
         for &a in &target_atoms {
             if let Some(n) = get_atom_name(conn, a, atom_cache) {
@@ -872,6 +865,7 @@ async fn run_wl_clipboard_fallback(
     mut cmd_rx: mpsc::UnboundedReceiver<ClipboardCommand>,
     evt_tx: mpsc::UnboundedSender<ClipboardEvent>,
     session: String,
+    skip_password_managers: Arc<AtomicBool>,
 ) {
     let mut health = ClipboardHealth {
         status: HealthLevel::Degraded,
@@ -911,6 +905,18 @@ async fn run_wl_clipboard_fallback(
                 }
             }
             _ = interval.tick() => {
+                if skip_password_managers.load(Ordering::Relaxed) {
+                    let targets = Command::new("wl-paste").arg("--list-types").output();
+                    let Ok(targets) = targets else { continue; };
+                    if !targets.status.success() {
+                        continue;
+                    }
+                    let names: Vec<String> = String::from_utf8_lossy(&targets.stdout)
+                        .lines().map(str::to_owned).collect();
+                    if is_sensitive_mime_target(&names).is_some() {
+                        continue;
+                    }
+                }
                 if let Ok(out) = Command::new("wl-paste").args(["--no-newline", "--type", "text/plain"]).output() {
                     if out.status.success() && !out.stdout.is_empty() {
                         let text = String::from_utf8_lossy(&out.stdout).into_owned();

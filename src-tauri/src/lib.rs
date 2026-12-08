@@ -73,17 +73,22 @@ pub fn run() {
 
     let start_minimized = std::env::args().any(|a| a == "--minimized");
 
+    let show_requested = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let callback_show_requested = show_requested.clone();
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-        tracing::info!(
-            args = ?args,
-            "Secondary ClipboardNet instance detected; keeping primary instance active"
-        );
-        if single_instance::should_show_window(&args) {
-            tray::show_main_window(app);
-        }
-    }));
+    let builder = builder.plugin(tauri_plugin_single_instance::init(
+        move |app, args, _cwd| {
+            tracing::info!(
+                args = ?args,
+                "Secondary ClipboardNet instance detected; keeping primary instance active"
+            );
+            if single_instance::should_show_window(&args) {
+                callback_show_requested.store(true, std::sync::atomic::Ordering::SeqCst);
+                tray::show_main_window(app);
+            }
+        },
+    ));
 
     let app = builder
         .plugin(tauri_plugin_dialog::init())
@@ -105,6 +110,9 @@ pub fn run() {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.hide();
                 }
+            }
+            if show_requested.swap(false, std::sync::atomic::Ordering::SeqCst) {
+                tray::show_main_window(&app_handle);
             }
 
             // Bridge SyncEngine events -> Tauri events + Tray + Notifications

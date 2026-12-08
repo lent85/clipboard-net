@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Clock, Copy, KeyRound, ShieldCheck, X } from "lucide-react";
+import { Clock, KeyRound, X } from "lucide-react";
 import type { IncomingPairUi, PairResponseAction } from "../types";
 import { osLabel } from "../api";
 
@@ -19,7 +19,6 @@ interface CardProps {
 export function IncomingPairCard({ request, compact = false, onRespond }: CardProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [busyAction, setBusyAction] = useState<PairResponseAction | null>(null);
-  const [copiedPin, setCopiedPin] = useState(false);
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
@@ -33,12 +32,6 @@ export function IncomingPairCard({ request, compact = false, onRespond }: CardPr
     } finally {
       setBusyAction(null);
     }
-  };
-
-  const handleCopyPin = async () => {
-    await navigator.clipboard.writeText(request.pin);
-    setCopiedPin(true);
-    setTimeout(() => setCopiedPin(false), 1600);
   };
 
   const countdown = formatCountdown(request.expires_at_ms, nowMs);
@@ -86,23 +79,6 @@ export function IncomingPairCard({ request, compact = false, onRespond }: CardPr
                 {spacedPin}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleCopyPin}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-            >
-              {copiedPin ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-emerald-500" />
-                  <span>Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  <span>Copy PIN</span>
-                </>
-              )}
-            </button>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -110,15 +86,6 @@ export function IncomingPairCard({ request, compact = false, onRespond }: CardPr
               Waiting for remote device to enter PIN...
             </span>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => handleAction("accept_direct")}
-                className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Accept Without PIN
-              </button>
               <button
                 type="button"
                 disabled={busyAction !== null}
@@ -134,18 +101,9 @@ export function IncomingPairCard({ request, compact = false, onRespond }: CardPr
       ) : (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-slate-600 dark:text-slate-300">
-            Accept immediately or issue a 6-digit PIN to verify.
+            Issue a 6-digit PIN to verify.
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => handleAction("accept_direct")}
-              className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 px-3 py-1.5 text-xs font-bold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
-            >
-              <Check className="h-3.5 w-3.5" />
-              Accept Now
-            </button>
             <button
               type="button"
               disabled={busyAction !== null}
