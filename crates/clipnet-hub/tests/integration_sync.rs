@@ -383,8 +383,8 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
         .start_pairing(&format!("127.0.0.1:{port_b}"))
         .await
         .unwrap();
-    assert!(!out_pair.requires_pin);
-    assert_eq!(out_pair.state, OutboundPairState::WaitingApproval);
+    assert!(out_pair.requires_pin);
+    assert_eq!(out_pair.state, OutboundPairState::PinRequired);
 
     // Wait for Bob to register incoming pair request
     let incoming = tokio::time::timeout(Duration::from_secs(5), async {
@@ -401,7 +401,6 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
     assert_eq!(incoming.status, IncomingPairStatus::Pending);
 
     // Bob selects RequirePin -> status becomes PinIssued and Alice receives PairModeSelected
-    let mut rx_a_events = eng_a2.subscribe();
     eng_b2
         .respond_incoming_pair(incoming.request_id, PairResponseAction::RequirePin)
         .await
@@ -409,20 +408,6 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
 
     let updated_b = eng_b2.list_incoming_pairs().await;
     assert_eq!(updated_b[0].status, IncomingPairStatus::PinIssued);
-
-    tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            if let Ok(EngineEvent::OutboundPairUpdated(info)) = rx_a_events.recv().await {
-                if info.session_id == out_pair.session_id
-                    && info.state == OutboundPairState::PinRequired
-                {
-                    break;
-                }
-            }
-        }
-    })
-    .await
-    .expect("Alice did not receive PairModeSelected(PinRequired)");
 
     // Wrong PIN must fail without tearing down the session
     let wrong_pin = if incoming.pin == "000000" {
@@ -510,7 +495,7 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
 }
 
 #[tokio::test]
-async fn lan_p2p_direct_accept_pairing_without_pin() {
+async fn lan_p2p_rejects_direct_pairing_without_pin() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let pick_port = || {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -545,7 +530,7 @@ async fn lan_p2p_direct_accept_pairing_without_pin() {
         .start_pairing(&format!("127.0.0.1:{port_b}"))
         .await
         .unwrap();
-    assert_eq!(out_pair.state, OutboundPairState::WaitingApproval);
+    assert_eq!(out_pair.state, OutboundPairState::PinRequired);
 
     let incoming = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -568,8 +553,7 @@ async fn lan_p2p_direct_accept_pairing_without_pin() {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             if let Ok(EngineEvent::OutboundPairUpdated(info)) = rx_a.recv().await {
-                if info.session_id == out_pair.session_id
-                    && info.state == OutboundPairState::Completed
+                if info.session_id == out_pair.session_id && info.state == OutboundPairState::Failed
                 {
                     break;
                 }
@@ -577,71 +561,10 @@ async fn lan_p2p_direct_accept_pairing_without_pin() {
         }
     })
     .await
-    .expect("Alice did not complete direct-accept pairing");
+    .expect("Alice did not reject direct-accept pairing");
 
-    // Verify both peers persisted matching shared_secret
-    let (sec_a, sec_b) = tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            let ca = eng_a.get_config().await;
-            let cb = eng_b.get_config().await;
-            if let (Some(ta), Some(tb)) = (ca.trusted_peers.first(), cb.trusted_peers.first()) {
-                break (ta.shared_secret.clone(), tb.shared_secret.clone());
-            }
-            tokio::time::sleep(Duration::from_millis(40)).await;
-        }
-    })
-    .await
-    .expect("Trusted peers not persisted after direct accept");
-    assert_eq!(sec_a, sec_b);
-
-    eng_a
-        .save_profile(ConnectionProfile {
-            id: Uuid::new_v4(),
-            name: "Bob Direct".to_string(),
-            enabled: true,
-            kind: ConnectionProfileKind::DirectPeer {
-                host: "127.0.0.1".to_string(),
-                port: port_b,
-                use_tls: false,
-                cert_fingerprint: None,
-                shared_secret: sec_a,
-            },
-        })
-        .await
-        .unwrap();
-
-    tokio::time::timeout(Duration::from_secs(6), async {
-        loop {
-            if eng_a.snapshot().await.connected_peers_count >= 1
-                && eng_b.snapshot().await.connected_peers_count >= 1
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(60)).await;
-        }
-    })
-    .await
-    .expect("Direct-accepted peers did not connect");
-
-    eng_a
-        .inject_local_clipboard(ClipboardPayload::Text("Direct accept sync ok!".to_string()))
-        .await;
-
-    tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            if eng_b
-                .get_history()
-                .await
-                .iter()
-                .any(|e| e.text_preview == "Direct accept sync ok!")
-            {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(60)).await;
-        }
-    })
-    .await
-    .expect("Bob did not receive clipboard after direct-accept pairing");
+    assert!(eng_a.get_config().await.trusted_peers.is_empty());
+    assert!(eng_b.get_config().await.trusted_peers.is_empty());
 
     eng_a.shutdown().await;
     eng_b.shutdown().await;

@@ -1,7 +1,7 @@
 {
   "name": "clipboard-net",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Cross-platform clipboard synchronization desktop app (Windows, Ubuntu/Debian & macOS) with E2EE and multi-transport support",
   "license": "MIT",
   "type": "module",

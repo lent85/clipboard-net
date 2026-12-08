@@ -143,8 +143,8 @@ pub fn init_tray(app: &AppHandle, engine: Arc<SyncEngine>) -> tauri::Result<()> 
 
 pub fn show_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
-        let _ = win.unminimize();
         let _ = win.show();
+        let _ = win.unminimize();
         let _ = win.set_focus();
     }
 }

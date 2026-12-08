@@ -21,12 +21,10 @@ fs.writeFileSync(
 );
 
 const forwardArgs = process.argv.slice(2);
-const npmArgs = ["run", "tauri", "--", "build", "--config", tmpConfigPath, ...forwardArgs];
-
-const child =
-  process.platform === "win32"
-    ? spawn("npm.cmd", npmArgs, { stdio: "inherit", shell: true })
-    : spawn("npm", npmArgs, { stdio: "inherit" });
+const tauriCli = path.resolve("node_modules/@tauri-apps/cli/tauri.js");
+const child = spawn(process.execPath, [tauriCli, "build", "--config", tmpConfigPath, ...forwardArgs], {
+  stdio: "inherit",
+});
 
 function cleanup() {
   try {

@@ -66,9 +66,7 @@ impl NativeClipboardHandler {
 
 impl ClipboardHandler for NativeClipboardHandler {
     fn on_clipboard_change(&mut self) {
-        let has_files_or_image =
-            self.ctx.has(ContentFormat::Files) || self.ctx.has(ContentFormat::Image);
-        if self.skip_password_managers.load(Ordering::Relaxed) && !has_files_or_image {
+        if self.skip_password_managers.load(Ordering::Relaxed) {
             if let Ok(formats) = self.ctx.available_formats() {
                 if let Some(reason) = is_sensitive_mime_target(&formats) {
                     debug!("Skipping sensitive clipboard item: {reason}");
