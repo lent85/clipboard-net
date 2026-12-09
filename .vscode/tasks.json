@@ -1,0 +1,42 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build installer: Windows x64 (MSI + NSIS)",
+      "type": "process",
+      "command": "node",
+      "args": ["${workspaceFolder}/scripts/tauri-build.mjs", "--target", "x86_64-pc-windows-msvc", "--bundles", "msi,nsis"],
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Build installer: Windows ARM64 (NSIS)",
+      "type": "process",
+      "command": "node",
+      "args": ["${workspaceFolder}/scripts/tauri-build.mjs", "--target", "aarch64-pc-windows-msvc", "--bundles", "nsis"],
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Build installer: Ubuntu / Linux (DEB)",
+      "type": "process",
+      "command": "node",
+      "args": ["${workspaceFolder}/scripts/tauri-build.mjs", "--bundles", "deb"],
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "Build package: Linux (AppImage)",
+      "type": "process",
+      "command": "node",
+      "args": ["${workspaceFolder}/scripts/tauri-build.mjs", "--bundles", "appimage"],
+      "options": {
+        "env": {
+          "APPIMAGE_EXTRACT_AND_RUN": "1"
+        }
+      },
+      "group": "build",
+      "problemMatcher": []
+    }
+  ]
+}
