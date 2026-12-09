@@ -34,3 +34,4 @@ hub-certs/
 # OS
 .DS_Store
 Thumbs.db
+.codanna/index/serve.lock

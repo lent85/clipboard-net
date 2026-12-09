@@ -872,6 +872,44 @@ impl SyncEngine {
                 ));
                 self.emit_snapshot().await;
             }
+            SyncPayload::ClearUnpinnedHistory {
+                event_id,
+                origin_device_id,
+                origin_device_name,
+                ..
+            } => {
+                if origin_device_id == cfg.identity.device_id {
+                    return;
+                }
+                if !matches!(
+                    eff_dir,
+                    SyncDirection::Bidirectional | SyncDirection::ReceiveOnly
+                ) {
+                    return;
+                }
+                if !self.mark_event_seen(event_id).await {
+                    return;
+                }
+
+                self.history.clear_unpinned().await;
+                let _ = self
+                    .events_tx
+                    .send(EngineEvent::HistoryUpdated(self.history.list().await));
+                self.push_log(
+                    "info",
+                    format!(
+                        "Cleared unpinned history (requested by {origin_device_name} via {transport_kind})"
+                    ),
+                )
+                .await;
+                let _ = self.events_tx.send(EngineEvent::Toast {
+                    level: "info".to_string(),
+                    title: format!("History Cleared by {origin_device_name}"),
+                    message: format!("Unpinned clipboard history cleared via {transport_kind}"),
+                    from_remote: true,
+                });
+                self.emit_snapshot().await;
+            }
         }
     }
 
@@ -1093,12 +1131,30 @@ impl SyncEngine {
         Ok(list)
     }
 
-    pub async fn clear_unpinned_history(&self) -> Vec<HistoryEntry> {
+    pub async fn clear_unpinned_history(&self, sync_to_peers: bool) -> Vec<HistoryEntry> {
         self.history.clear_unpinned().await;
         let list = self.history.list().await;
         let _ = self
             .events_tx
             .send(EngineEvent::HistoryUpdated(list.clone()));
+        if sync_to_peers {
+            let cfg = self.config.read().await.clone();
+            let payload = SyncPayload::ClearUnpinnedHistory {
+                event_id: Uuid::new_v4(),
+                origin_device_id: cfg.identity.device_id,
+                origin_device_name: cfg.identity.device_name.clone(),
+                timestamp_ms: Utc::now().timestamp_millis(),
+            };
+            let sent = self.transport.send_payload(None, payload).await;
+            if sent > 0 {
+                self.push_log(
+                    "info",
+                    format!("Broadcast Clear Unpinned History to {sent} channel(s)"),
+                )
+                .await;
+                self.emit_snapshot().await;
+            }
+        }
         list
     }
 

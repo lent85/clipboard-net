@@ -26,7 +26,7 @@ interface Props {
   onResend: (id: string) => void;
   onTogglePin: (id: string) => void;
   onDelete: (id: string) => void;
-  onClearUnpinned: () => void;
+  onClearUnpinned: (syncToPeers: boolean) => void;
   onSendFilesClick: () => void;
   onApproveTransfer: (id: string) => void;
   onRejectTransfer: (id: string) => void;
@@ -54,6 +54,7 @@ export function ClipboardView({
   const [query, setQuery] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [previewEntry, setPreviewEntry] = useState<HistoryEntry | null>(null);
+  const [clearPeersToo, setClearPeersToo] = useState(false);
 
   const latest = history[0] ?? null;
 
@@ -220,7 +221,7 @@ export function ClipboardView({
           ))}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
             <input
@@ -231,13 +232,27 @@ export function ClipboardView({
             />
           </div>
           {history.some((h) => !h.pinned) && (
-            <button
-              type="button"
-              onClick={onClearUnpinned}
-              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-            >
-              Clear Unpinned
-            </button>
+            <div className="flex items-center gap-2">
+              <label
+                className="inline-flex cursor-pointer select-none items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300"
+                title="Also clear unpinned clipboard history on all connected peers"
+              >
+                <input
+                  type="checkbox"
+                  checked={clearPeersToo}
+                  onChange={(e) => setClearPeersToo(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded accent-cyan-500"
+                />
+                <span>Also clear peers</span>
+              </label>
+              <button
+                type="button"
+                onClick={() => onClearUnpinned(clearPeersToo)}
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Clear Unpinned
+              </button>
+            </div>
           )}
         </div>
       </div>

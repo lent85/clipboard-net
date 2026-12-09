@@ -33,7 +33,8 @@ export const api = {
     invoke<void>("resend_history_item", { id, targetPeerId }),
   togglePinHistory: (id: string) => invoke<HistoryEntry[]>("toggle_pin_history", { id }),
   deleteHistoryItem: (id: string) => invoke<HistoryEntry[]>("delete_history_item", { id }),
-  clearUnpinnedHistory: () => invoke<HistoryEntry[]>("clear_unpinned_history"),
+  clearUnpinnedHistory: (syncToPeers = false) =>
+    invoke<HistoryEntry[]>("clear_unpinned_history", { syncToPeers }),
   sendFiles: (paths: string[], targetPeerId: string | null = null) =>
     invoke<TransferInfo>("send_files", { paths, targetPeerId }),
   approveTransfer: (transferId: string) => invoke<void>("approve_transfer", { transferId }),
