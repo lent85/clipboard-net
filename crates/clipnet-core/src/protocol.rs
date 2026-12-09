@@ -154,4 +154,10 @@ pub enum SyncPayload {
         transfer_id: Uuid,
         reason: String,
     },
+    ClearUnpinnedHistory {
+        event_id: Uuid,
+        origin_device_id: Uuid,
+        origin_device_name: String,
+        timestamp_ms: i64,
+    },
 }

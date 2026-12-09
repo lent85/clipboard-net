@@ -571,3 +571,151 @@ async fn lan_p2p_rejects_direct_pairing_without_pin() {
     let _ = fs::remove_dir_all(&base_a);
     let _ = fs::remove_dir_all(&base_b);
 }
+
+#[tokio::test]
+async fn clear_unpinned_history_syncs_to_peers_when_enabled() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let (base_hub, _) = make_temp_paths("clear-hub");
+    let (base_a, paths_a) = make_temp_paths("clear-a");
+    let (base_b, paths_b) = make_temp_paths("clear-b");
+
+    let mut cfg_a = AppConfig::load_or_create(&paths_a.config_file).unwrap();
+    cfg_a.identity.device_name = "NodeA".to_string();
+    cfg_a.lan.enabled = false;
+    cfg_a.ui.download_dir = base_a.join("downloads").to_string_lossy().into_owned();
+
+    let mut cfg_b = AppConfig::load_or_create(&paths_b.config_file).unwrap();
+    cfg_b.identity.device_name = "NodeB".to_string();
+    cfg_b.lan.enabled = false;
+    cfg_b.ui.download_dir = base_b.join("downloads").to_string_lossy().into_owned();
+
+    let hub = HubServer::start(HubConfig {
+        bind_addr: "127.0.0.1:0".parse::<SocketAddr>().unwrap(),
+        use_tls: true,
+        cert_dir: base_hub.join("certs"),
+        hub_secret: Some("clear-sync-secret".to_string()),
+        server_name: "ClearSyncHub".to_string(),
+    })
+    .await
+    .unwrap();
+
+    let profile = ConnectionProfile {
+        id: Uuid::new_v4(),
+        name: "Clear Test Hub".to_string(),
+        enabled: true,
+        kind: ConnectionProfileKind::ExternalHub {
+            url: format!("wss://127.0.0.1:{}", hub.bound_addr.port()),
+            cert_fingerprint: hub.tls_fingerprint.clone(),
+            room_secret: "clear-sync-secret".to_string(),
+        },
+    };
+    cfg_a.profiles.push(profile.clone());
+    cfg_b.profiles.push(profile);
+    cfg_a.save(&paths_a.config_file).unwrap();
+    cfg_b.save(&paths_b.config_file).unwrap();
+
+    let eng_a = SyncEngine::start(paths_a, None, false).await.unwrap();
+    let eng_b = SyncEngine::start(paths_b, None, false).await.unwrap();
+    let mut rx_b = eng_b.subscribe();
+
+    tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            let sa = eng_a.snapshot().await;
+            let sb = eng_b.snapshot().await;
+            if sa.connected_peers_count >= 1 && sb.connected_peers_count >= 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(60)).await;
+        }
+    })
+    .await
+    .expect("clients failed to connect via Hub");
+
+    eng_a
+        .inject_local_clipboard(ClipboardPayload::Text("keep-pinned".to_string()))
+        .await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(EngineEvent::HistoryUpdated(list)) = rx_b.recv().await {
+                if list.iter().any(|e| e.text_preview == "keep-pinned") {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("Node B did not receive keep-pinned");
+
+    eng_a
+        .inject_local_clipboard(ClipboardPayload::Text("drop-unpinned".to_string()))
+        .await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(EngineEvent::HistoryUpdated(list)) = rx_b.recv().await {
+                if list.iter().any(|e| e.text_preview == "drop-unpinned") {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("Node B did not receive drop-unpinned");
+
+    let keep_id = eng_b
+        .get_history()
+        .await
+        .into_iter()
+        .find(|e| e.text_preview == "keep-pinned")
+        .expect("keep-pinned entry should exist on Node B")
+        .id;
+    eng_b.toggle_pin_history(keep_id).await.unwrap();
+
+    // 1. Local-only clear must not clear peer history
+    let after_local_a = eng_a.clear_unpinned_history(false).await;
+    assert!(after_local_a.is_empty());
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let b_hist = eng_b.get_history().await;
+    assert_eq!(b_hist.len(), 2);
+
+    // 2. Peer-synced clear must remove unpinned items on peers while preserving pinned ones
+    eng_a
+        .inject_local_clipboard(ClipboardPayload::Text("drop-unpinned-2".to_string()))
+        .await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(EngineEvent::HistoryUpdated(list)) = rx_b.recv().await {
+                if list.iter().any(|e| e.text_preview == "drop-unpinned-2") {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("Node B did not receive drop-unpinned-2");
+
+    eng_a.clear_unpinned_history(true).await;
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Ok(EngineEvent::HistoryUpdated(list)) = rx_b.recv().await {
+                if list.len() == 1 && list[0].text_preview == "keep-pinned" {
+                    break;
+                }
+            }
+        }
+    })
+    .await
+    .expect("Node B did not clear unpinned history on remote clear command");
+
+    let final_b = eng_b.get_history().await;
+    assert_eq!(final_b.len(), 1);
+    assert_eq!(final_b[0].text_preview, "keep-pinned");
+    assert!(final_b[0].pinned);
+
+    eng_a.shutdown().await;
+    eng_b.shutdown().await;
+    hub.shutdown();
+    let _ = fs::remove_dir_all(&base_hub);
+    let _ = fs::remove_dir_all(&base_a);
+    let _ = fs::remove_dir_all(&base_b);
+}

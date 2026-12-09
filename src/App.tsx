@@ -269,9 +269,16 @@ export function App() {
                 }}
                 onTogglePin={async (id) => setHistory(await api.togglePinHistory(id))}
                 onDelete={async (id) => setHistory(await api.deleteHistoryItem(id))}
-                onClearUnpinned={async () =>
-                  setHistory(await api.clearUnpinnedHistory())
-                }
+                onClearUnpinned={async (syncToPeers) => {
+                  setHistory(await api.clearUnpinnedHistory(syncToPeers));
+                  if (syncToPeers) {
+                    pushToast(
+                      "info",
+                      "Cleared",
+                      "Cleared unpinned history locally and on connected peers"
+                    );
+                  }
+                }}
                 onSendFilesClick={handleSendFiles}
                 onApproveTransfer={(id) => api.approveTransfer(id)}
                 onRejectTransfer={(id) => api.rejectTransfer(id)}

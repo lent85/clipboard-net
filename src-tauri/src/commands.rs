@@ -114,8 +114,12 @@ pub async fn delete_history_item(
 #[tauri::command]
 pub async fn clear_unpinned_history(
     state: State<'_, AppState>,
+    sync_to_peers: Option<bool>,
 ) -> Result<Vec<HistoryEntry>, String> {
-    Ok(state.engine.clear_unpinned_history().await)
+    Ok(state
+        .engine
+        .clear_unpinned_history(sync_to_peers.unwrap_or(false))
+        .await)
 }
 
 #[tauri::command]
