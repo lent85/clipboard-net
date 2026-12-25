@@ -34,4 +34,10 @@ hub-certs/
 # OS
 .DS_Store
 Thumbs.db
-.codanna/index/serve.lock
+
+# Temporary lock files
+*.lock
+*.lock.*
+*.lck
+*.pid
+!Cargo.lock
