@@ -8,7 +8,8 @@ use crate::config::{
 };
 use crate::crypto::{generate_room_code, DeviceIdentity};
 use crate::discovery::{
-    list_local_ipv4s, DiscoveredPeer, DiscoveryService, DiscoveryStatus, LocalInterfaceInfo,
+    list_discovery_ipv4s, list_local_ipv4s, DiscoveredPeer, DiscoveryService, DiscoveryStatus,
+    LocalInterfaceInfo,
 };
 use crate::history::{HistoryEntry, HistoryOrigin, HistoryStore};
 use crate::protocol::{ClipboardData, PeerInfo, SyncPayload};
@@ -89,6 +90,7 @@ pub struct TelemetrySnapshot {
     pub discovered_peers: Vec<DiscoveredPeer>,
     pub trusted_peers: Vec<TrustedPeerSummary>,
     pub profile_statuses: Vec<ProfileRuntimeStatus>,
+    pub lan_peer_statuses: Vec<ProfileRuntimeStatus>,
     pub embedded_hub: EmbeddedHubStatus,
     pub discovery_status: DiscoveryStatus,
     pub clipboard_health: ClipboardHealth,
@@ -240,8 +242,13 @@ impl SyncEngine {
                 let mut tick = tokio::time::interval(Duration::from_secs(3));
                 loop {
                     tick.tick().await;
-                    let cfg = eng.config.read().await.clone();
-                    eng.transport.sync_lan_autoconnect(&cfg).await;
+                    {
+                        let cfg = eng.config.read().await;
+                        if cfg.lan.enabled {
+                            eng.transport.reconcile_lan(&cfg).await;
+                        }
+                        eng.transport.sync_lan_autoconnect(&cfg).await;
+                    }
                     eng.emit_snapshot().await;
                 }
             });
@@ -482,6 +489,28 @@ impl SyncEngine {
                 let cfg = self.config.read().await.clone();
                 self.transport.sync_lan_autoconnect(&cfg).await;
                 self.emit_snapshot().await;
+            }
+            TransportEvent::LanEndpointConnected {
+                device_id,
+                host,
+                port,
+            } => {
+                let mut config = self.config.write().await;
+                if let Some(peer) = config
+                    .trusted_peers
+                    .iter_mut()
+                    .find(|p| p.device_id == device_id)
+                {
+                    if peer.last_addr.as_deref() != Some(host.as_str())
+                        || peer.last_port != Some(port)
+                    {
+                        peer.last_addr = Some(host);
+                        peer.last_port = Some(port);
+                        if let Err(error) = config.save(&self.paths.config_file) {
+                            warn!("Could not save the LAN peer address: {error}");
+                        }
+                    }
+                }
             }
             TransportEvent::TopologyChanged => {
                 self.emit_snapshot().await;
@@ -949,6 +978,7 @@ impl SyncEngine {
         let any_reconnecting = t_snap
             .profile_statuses
             .iter()
+            .chain(&t_snap.lan_peer_statuses)
             .any(|p| p.state == "reconnecting" || p.state == "connecting");
 
         let overall_status = if cfg.sync_direction == SyncDirection::Paused {
@@ -992,6 +1022,7 @@ impl SyncEngine {
                 .map(TrustedPeerSummary::from)
                 .collect(),
             profile_statuses: t_snap.profile_statuses,
+            lan_peer_statuses: t_snap.lan_peer_statuses,
             embedded_hub: t_snap.embedded_hub,
             discovery_status,
             clipboard_health,
@@ -1035,9 +1066,19 @@ impl SyncEngine {
     }
 
     pub async fn update_lan_config(&self, lan: LanDiscoveryConfig) -> Result<(), String> {
-        let mut cfg = self.config.read().await.clone();
-        cfg.lan = lan;
-        self.update_config(cfg).await
+        {
+            let mut config = self.config.write().await;
+            let mut updated = config.clone();
+            updated.lan = lan;
+            updated
+                .save(&self.paths.config_file)
+                .map_err(|error| error.to_string())?;
+            *config = updated;
+            self.transport.reconcile_lan(&config).await;
+            self.transport.sync_lan_autoconnect(&config).await;
+        }
+        self.emit_snapshot().await;
+        Ok(())
     }
 
     pub async fn update_embedded_hub(&self, hub: EmbeddedHubConfig) -> Result<(), String> {
@@ -1350,6 +1391,11 @@ impl SyncEngine {
         self.update_config(cfg).await
     }
 
+    pub async fn reconnect_lan_peer(&self, device_id: Uuid) -> Result<(), String> {
+        let config = self.config.read().await;
+        self.transport.reconnect_lan_peer(&config, device_id).await
+    }
+
     pub async fn ping_peers(&self) {
         self.transport.ping_all_peers().await;
     }
@@ -1374,7 +1420,11 @@ impl SyncEngine {
     pub async fn build_qr_share_uri(&self) -> String {
         let cfg = self.config.read().await.clone();
         let hub_status = self.transport.snapshot(&cfg).await.embedded_hub;
-        let ips = list_local_ipv4s();
+        let ips = if hub_status.running {
+            list_local_ipv4s()
+        } else {
+            list_discovery_ipv4s(&cfg.lan)
+        };
         let preferred_ip = ips
             .iter()
             .find(|i| i.category == "lan")

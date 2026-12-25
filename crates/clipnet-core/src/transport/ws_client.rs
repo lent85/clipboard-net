@@ -6,6 +6,7 @@ use rustls::{
     ClientConfig, DigitallySignedStruct, Error as RustlsError, RootCertStore, SignatureScheme,
 };
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
 use tokio_tungstenite::tungstenite::Message;
@@ -142,7 +143,32 @@ pub struct ConnectFailure {
     pub observed_cert_fingerprint: Option<String>,
 }
 
+impl ConnectFailure {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            observed_cert_fingerprint: None,
+        }
+    }
+}
+
 pub async fn connect_websocket(
+    url: &str,
+    cert_fingerprint: Option<&str>,
+) -> Result<WsStream, ConnectFailure> {
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        open_websocket(url, cert_fingerprint),
+    )
+    .await
+    .unwrap_or_else(|_| {
+        Err(ConnectFailure::new(format!(
+            "Connection to {url} timed out"
+        )))
+    })
+}
+
+async fn open_websocket(
     url: &str,
     cert_fingerprint: Option<&str>,
 ) -> Result<WsStream, ConnectFailure> {
@@ -152,8 +178,12 @@ pub async fn connect_websocket(
         observed_cert_fingerprint: None,
     })?;
 
-    let addr_str = format!("{host}:{port}");
-    let tcp = TcpStream::connect(&addr_str)
+    let addr_str = if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
+    };
+    let tcp = TcpStream::connect((host.as_str(), port))
         .await
         .map_err(|e| ConnectFailure {
             message: format!("TCP connect to {addr_str} failed: {e}"),
@@ -279,8 +309,16 @@ pub async fn send_json_frame<T: serde::Serialize>(
     val: &T,
 ) -> Result<(), String> {
     let txt = serde_json::to_string(val).map_err(|e| e.to_string())?;
-    sink.send(Message::Text(txt.into()))
+    send_ws_message(sink, Message::Text(txt.into())).await
+}
+
+pub async fn send_ws_message(
+    sink: &mut futures_util::stream::SplitSink<WsStream, Message>,
+    msg: Message,
+) -> Result<(), String> {
+    tokio::time::timeout(Duration::from_secs(10), sink.send(msg))
         .await
+        .map_err(|_| "WebSocket send timed out".to_string())?
         .map_err(|e| e.to_string())
 }
 

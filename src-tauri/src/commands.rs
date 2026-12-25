@@ -202,6 +202,11 @@ pub async fn revoke_peer(
 }
 
 #[tauri::command]
+pub async fn reconnect_lan_peer(state: State<'_, AppState>, device_id: Uuid) -> Result<(), String> {
+    state.engine.reconnect_lan_peer(device_id).await
+}
+
+#[tauri::command]
 pub async fn ping_peers(state: State<'_, AppState>) -> Result<(), String> {
     state.engine.ping_peers().await;
     Ok(())

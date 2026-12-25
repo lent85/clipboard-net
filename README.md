@@ -20,6 +20,8 @@
 ## 6 phương thức kết nối theo bối cảnh
 
 1. **LAN Auto-Discovery (mDNS + UDP Broadcast P2P)**: Tự tìm máy trong cùng Wi-Fi/LAN và ghép đôi nhanh bằng **mã PIN 6 số** hoặc **QR / URI**.
+   - Sau khi một máy khởi động lại, thiết bị đã ghép đôi tự thử kết nối bằng địa chỉ khám phá được và địa chỉ đã lưu. Có thể bấm **Reconnect** trong **Devices** để thử lại ngay.
+   - Trong **Connections → LAN Auto-Discovery**, chọn **Discovery interface** để giới hạn UDP broadcast và mDNS vào một card mạng. Mặc định ứng dụng bỏ qua interface Docker và các dải từ `172.17.0.0/16` đến `172.31.0.0/16`. Nếu mạng LAN thật dùng một dải trùng với Docker, chỉnh **Ignored IPv4 CIDRs**.
 2. **Direct Peer (Static IP / Tailscale / WireGuard / ZeroTier)**: Kết nối P2P thẳng qua IP/hostname giữa các máy trên LAN hoặc VPN mesh.
 3. **Embedded Hub Mode**: Bật Hub WebSocket/TLS ngay trong ứng dụng trên 1 máy chính và đồng thời tham gia làm client (giống Clipboardwire).
 4. **External Self-Hosted Hub (`clipnet-hub`)**: Chạy server `clipnet-hub` độc lập trên VPS/NAS hoặc Docker với Auto-TLS.

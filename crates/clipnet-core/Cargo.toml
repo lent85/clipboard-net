@@ -29,7 +29,8 @@ webpki-roots = { workspace = true }
 rustls-pki-types = { workspace = true }
 mdns-sd = { workspace = true }
 image = { workspace = true }
-local-ip-address = { workspace = true }
+if-addrs = { workspace = true }
+ipnet = { workspace = true }
 hostname = { workspace = true }
 directories = { workspace = true }
 urlencoding = { workspace = true }
@@ -43,3 +44,6 @@ x11rb = { workspace = true }
 
 [target.'cfg(any(target_os = "windows", target_os = "macos"))'.dependencies]
 clipboard-rs = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

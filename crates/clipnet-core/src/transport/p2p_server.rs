@@ -1,3 +1,4 @@
+use super::{HEARTBEAT_INTERVAL, HEARTBEAT_TIMEOUT};
 use crate::config::TrustedPeer;
 use crate::crypto::{
     compute_auth_proof, decrypt_bytes, derive_key, derive_pairing_key, encrypt_bytes,
@@ -102,17 +103,32 @@ pub struct P2pServerState {
     pub pending_pairs: Arc<Mutex<HashMap<Uuid, PendingIncomingPair>>>,
     pub active_links: Arc<RwLock<HashMap<Uuid, InboundPeerLink>>>,
     pub evt_tx: mpsc::UnboundedSender<P2pServerEvent>,
+    shutdown_rx: watch::Receiver<bool>,
 }
 
 pub struct P2pServerHandle {
+    pub listen_port: u16,
     pub bound_port: u16,
     shutdown_tx: watch::Sender<bool>,
+    task: tokio::task::JoinHandle<()>,
     pub state: P2pServerState,
 }
 
 impl P2pServerHandle {
     pub async fn stop(self) {
         let _ = self.shutdown_tx.send(true);
+        let mut task = self.task;
+        if tokio::time::timeout(Duration::from_secs(2), &mut task)
+            .await
+            .is_err()
+        {
+            task.abort();
+            let _ = task.await;
+        }
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.task.is_finished()
     }
 }
 
@@ -123,6 +139,7 @@ pub async fn start_p2p_server(
     direct_peer_secrets: Arc<RwLock<Vec<String>>>,
     evt_tx: mpsc::UnboundedSender<P2pServerEvent>,
 ) -> Result<P2pServerHandle, String> {
+    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
     let state = P2pServerState {
         identity,
         trusted_peers,
@@ -130,6 +147,7 @@ pub async fn start_p2p_server(
         pending_pairs: Arc::new(Mutex::new(HashMap::new())),
         active_links: Arc::new(RwLock::new(HashMap::new())),
         evt_tx,
+        shutdown_rx: shutdown_rx.clone(),
     };
 
     let app = Router::new()
@@ -145,8 +163,7 @@ pub async fn start_p2p_server(
         .map_err(|e| format!("Failed to bind LAN P2P server on :{listen_port}: {e}"))?;
     let actual_port = listener.local_addr().map_err(|e| e.to_string())?.port();
 
-    let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         let server = axum::serve(
             listener,
             app.into_make_service_with_connect_info::<SocketAddr>(),
@@ -168,8 +185,10 @@ pub async fn start_p2p_server(
 
     info!("LAN P2P server listening on 0.0.0.0:{actual_port}");
     Ok(P2pServerHandle {
+        listen_port,
         bound_port: actual_port,
         shutdown_tx,
+        task,
         state,
     })
 }
@@ -179,7 +198,16 @@ async fn ws_p2p_handler(
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     State(state): State<P2pServerState>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_p2p_socket(socket, addr, state))
+    ws.on_upgrade(move |socket| async move {
+        let mut shutdown = state.shutdown_rx.clone();
+        if *shutdown.borrow() {
+            return;
+        }
+        tokio::select! {
+            _ = shutdown.changed() => {}
+            _ = handle_p2p_socket(socket, addr, state) => {}
+        }
+    })
 }
 
 async fn handle_p2p_socket(socket: WebSocket, addr: SocketAddr, state: P2pServerState) {
@@ -459,6 +487,7 @@ async fn handle_pair_flow(
                                     fingerprint: peer_info.fingerprint.clone(),
                                     shared_secret,
                                     last_addr: Some(addr.ip().to_string()),
+                                    last_port: None,
                                     muted: false,
                                     direction_override: None,
                                     paired_at_ms: Utc::now().timestamp_millis(),
@@ -596,18 +625,24 @@ async fn run_authenticated_p2p_session(
     });
 
     let mut ping_seq: u64 = 1;
-    let mut ping_tick = tokio::time::interval(Duration::from_secs(5));
+    let mut ping_tick = tokio::time::interval(HEARTBEAT_INTERVAL);
+    ping_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last_pong = tokio::time::Instant::now();
 
     loop {
         tokio::select! {
             _ = ping_tick.tick() => {
+                if last_pong.elapsed() >= HEARTBEAT_TIMEOUT {
+                    debug!("P2P heartbeat timed out for {}", peer_info.device_name);
+                    break;
+                }
                 let ping = WireFrame::Ping {
                     seq: ping_seq,
                     sent_at_ms: Utc::now().timestamp_millis(),
                 };
                 ping_seq += 1;
                 if let Ok(txt) = serde_json::to_string(&ping) {
-                    if sender.send(Message::Text(txt.into())).await.is_err() {
+                    if send_session_message(&mut sender, txt).await.is_err() {
                         break;
                     }
                 }
@@ -623,7 +658,7 @@ async fn run_authenticated_p2p_session(
                         };
                         if let Ok(txt) = serde_json::to_string(&frame) {
                             let len = txt.len() as u64;
-                            if sender.send(Message::Text(txt.into())).await.is_err() {
+                            if send_session_message(&mut sender, txt).await.is_err() {
                                 break;
                             }
                             tx_bytes.fetch_add(len, std::sync::atomic::Ordering::Relaxed);
@@ -639,10 +674,13 @@ async fn run_authenticated_p2p_session(
                             Ok(WireFrame::Ping { seq, sent_at_ms }) => {
                                 let pong = WireFrame::Pong { seq, sent_at_ms };
                                 if let Ok(p) = serde_json::to_string(&pong) {
-                                    let _ = sender.send(Message::Text(p.into())).await;
+                                    if send_session_message(&mut sender, p).await.is_err() {
+                                        break;
+                                    }
                                 }
                             }
                             Ok(WireFrame::Pong { seq: _, sent_at_ms }) => {
+                                last_pong = tokio::time::Instant::now();
                                 let rtt = (Utc::now().timestamp_millis() - sent_at_ms).max(0) as u32;
                                 *rtt_ms.write().await = Some(rtt);
                                 let _ = state.evt_tx.send(P2pServerEvent::SessionUpdate);
@@ -688,4 +726,17 @@ async fn run_authenticated_p2p_session(
         ),
     });
     let _ = PROTOCOL_VERSION;
+}
+
+async fn send_session_message(
+    sender: &mut futures_util::stream::SplitSink<WebSocket, Message>,
+    text: String,
+) -> Result<(), String> {
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        sender.send(Message::Text(text.into())),
+    )
+    .await
+    .map_err(|_| "WebSocket send timed out".to_string())?
+    .map_err(|error| error.to_string())
 }

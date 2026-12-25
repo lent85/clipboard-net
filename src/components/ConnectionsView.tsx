@@ -61,10 +61,33 @@ export function ConnectionsView({
 }: Props) {
   const [lanDraft, setLanDraft] = useState<LanDiscoveryConfig>(config.lan);
   const [hubDraft, setHubDraft] = useState<EmbeddedHubConfig>(config.embedded_hub);
+  const [cidrText, setCidrText] = useState(config.lan.ignored_ipv4_cidrs.join(", "));
+  const [savingLan, setSavingLan] = useState(false);
+  const [lanError, setLanError] = useState<string | null>(null);
 
   useEffect(() => {
     setLanDraft(config.lan);
+    setCidrText(config.lan.ignored_ipv4_cidrs.join(", "));
   }, [config.lan]);
+
+  const saveLan = async (next: LanDiscoveryConfig) => {
+    setSavingLan(true);
+    setLanError(null);
+    try {
+      await onUpdateLan(next);
+    } catch (error) {
+      setLanError(String(error));
+    } finally {
+      setSavingLan(false);
+    }
+  };
+
+  const interfaceNames = [...new Set(localIps.map(({ name }) => name))];
+  const selectedInterface = lanDraft.broadcast_interface;
+  const cidrs = cidrText.split(/[\s,]+/).filter(Boolean);
+  const lanChanged = selectedInterface !== config.lan.broadcast_interface
+    || lanDraft.ignore_docker_interfaces !== config.lan.ignore_docker_interfaces
+    || cidrs.join(", ") !== config.lan.ignored_ipv4_cidrs.join(", ");
 
   useEffect(() => {
     setHubDraft(config.embedded_hub);
@@ -317,11 +340,8 @@ export function ConnectionsView({
             </div>
             <button
               type="button"
-              onClick={() => {
-                const next = { ...lanDraft, enabled: !lanDraft.enabled };
-                setLanDraft(next);
-                onUpdateLan(next);
-              }}
+              disabled={savingLan}
+              onClick={() => saveLan({ ...config.lan, enabled: !config.lan.enabled })}
               className={`rounded-full px-3 py-1 text-xs font-bold transition ${
                 lanDraft.enabled
                   ? "bg-emerald-500 text-slate-950"
@@ -358,6 +378,71 @@ export function ConnectionsView({
             </span>
           </div>
 
+          {snapshot.discovery_status.enabled && (
+            <p className="mb-3 whitespace-pre-line break-words text-[11px] text-slate-500 dark:text-slate-400">
+              {snapshot.discovery_status.detail}
+            </p>
+          )}
+          <div className="mb-4 space-y-2.5 border-b border-slate-100 pb-4 dark:border-slate-800">
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-200">
+              Discovery interface
+              <select
+                value={selectedInterface ?? ""}
+                disabled={savingLan}
+                onChange={(event) =>
+                  setLanDraft({ ...lanDraft, broadcast_interface: event.target.value || null })
+                }
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+              >
+                <option value="">Automatic (all eligible interfaces)</option>
+                {selectedInterface && !interfaceNames.includes(selectedInterface) && (
+                  <option value={selectedInterface}>{selectedInterface} (unavailable)</option>
+                )}
+                {interfaceNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name} · {localIps.filter((iface) => iface.name === name).map((iface) => iface.ip).join(", ")}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={lanDraft.ignore_docker_interfaces}
+                disabled={savingLan}
+                onChange={(event) =>
+                  setLanDraft({ ...lanDraft, ignore_docker_interfaces: event.target.checked })
+                }
+              />
+              Ignore Docker network interfaces
+            </label>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-200">
+              Ignored IPv4 CIDRs
+              <textarea
+                rows={2}
+                value={cidrText}
+                disabled={savingLan}
+                onChange={(event) => setCidrText(event.target.value)}
+                placeholder="172.17.0.0/16, 172.18.0.0/15"
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-700 dark:bg-slate-950"
+              />
+            </label>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Separate CIDRs with commas or spaces. These rules apply to UDP and mDNS discovery.
+              </p>
+              <button
+                type="button"
+                disabled={savingLan || !lanChanged}
+                onClick={() => saveLan({ ...lanDraft, ignored_ipv4_cidrs: cidrs })}
+                className="shrink-0 rounded-lg bg-cyan-500 px-2.5 py-1.5 text-xs font-semibold text-slate-950 disabled:opacity-50"
+              >
+                Save discovery settings
+              </button>
+            </div>
+            {lanError && <p role="alert" className="break-words text-xs text-rose-600 dark:text-rose-300">{lanError}</p>}
+          </div>
+
           {/* Local IP Interfaces */}
           <div className="space-y-1.5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -369,6 +454,7 @@ export function ConnectionsView({
                   key={`${iface.name}-${iface.ip}`}
                   type="button"
                   onClick={() => copyText(iface.ip, iface.ip)}
+                  title={iface.name}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-mono text-slate-700 hover:border-cyan-500/50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
                 >
                   <span

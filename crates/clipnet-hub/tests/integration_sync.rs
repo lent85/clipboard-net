@@ -319,37 +319,6 @@ async fn wan_relay_room_isolates_and_encrypts() {
 #[tokio::test]
 async fn lan_p2p_pin_pairing_and_direct_sync() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let (base_a, paths_a) = make_temp_paths("pair-a");
-    let (base_b, paths_b) = make_temp_paths("pair-b");
-
-    // Bind two separate ephemeral P2P ports on localhost (port 0)
-    let mut cfg_a = AppConfig::load_or_create(&paths_a.config_file).unwrap();
-    cfg_a.identity.device_name = "AliceUbuntu".to_string();
-    cfg_a.lan.enabled = true;
-    cfg_a.lan.listen_port = 0;
-    cfg_a.lan.udp_beacon_port = 49311;
-    cfg_a.save(&paths_a.config_file).unwrap();
-
-    let mut cfg_b = AppConfig::load_or_create(&paths_b.config_file).unwrap();
-    cfg_b.identity.device_name = "BobWindows".to_string();
-    cfg_b.lan.enabled = true;
-    cfg_b.lan.listen_port = 0;
-    cfg_b.lan.udp_beacon_port = 49311;
-    cfg_b.save(&paths_b.config_file).unwrap();
-
-    let eng_a = SyncEngine::start(paths_a, None, false).await.unwrap();
-    let eng_b = SyncEngine::start(paths_b, None, false).await.unwrap();
-
-    // Parse Bob's bound P2P port from build_qr_share_uri
-    let qr_b = eng_b.build_qr_share_uri().await;
-    // Actually `build_qr_share_uri` uses cfg.lan.listen_port; wait — when listen_port=0 let's check actual port!
-    // Better: bind specific free ports via TcpListener drop so both config and socket know the port!
-    let _ = qr_b;
-    eng_a.shutdown().await;
-    eng_b.shutdown().await;
-    let _ = fs::remove_dir_all(&base_a);
-    let _ = fs::remove_dir_all(&base_b);
-
     let pick_port = || {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         l.local_addr().unwrap().port()
@@ -358,28 +327,34 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
     let port_b = pick_port();
     let udp_port = pick_port();
 
-    let (base_a2, paths_a2) = make_temp_paths("pair-a2");
-    let (base_b2, paths_b2) = make_temp_paths("pair-b2");
+    let (base_a, paths_a) = make_temp_paths("pair-a");
+    let (base_b, paths_b) = make_temp_paths("pair-b");
 
-    let mut cfg_a2 = AppConfig::load_or_create(&paths_a2.config_file).unwrap();
-    cfg_a2.identity.device_name = "AliceUbuntu".to_string();
-    cfg_a2.lan.enabled = true;
-    cfg_a2.lan.listen_port = port_a;
-    cfg_a2.lan.udp_beacon_port = udp_port;
-    cfg_a2.save(&paths_a2.config_file).unwrap();
+    let mut cfg_a = AppConfig::load_or_create(&paths_a.config_file).unwrap();
+    cfg_a.identity.device_name = "AliceWindows".to_string();
+    cfg_a.identity.device_id = Uuid::from_u128(1);
+    cfg_a.lan.broadcast_interface = Some("no-interface-for-test".to_string());
+    cfg_a.lan.enabled = true;
+    cfg_a.lan.listen_port = port_a;
+    cfg_a.lan.udp_beacon_port = udp_port;
+    cfg_a.save(&paths_a.config_file).unwrap();
 
-    let mut cfg_b2 = AppConfig::load_or_create(&paths_b2.config_file).unwrap();
-    cfg_b2.identity.device_name = "BobWindows".to_string();
-    cfg_b2.lan.enabled = true;
-    cfg_b2.lan.listen_port = port_b;
-    cfg_b2.lan.udp_beacon_port = udp_port;
-    cfg_b2.save(&paths_b2.config_file).unwrap();
+    let mut cfg_b = AppConfig::load_or_create(&paths_b.config_file).unwrap();
+    cfg_b.identity.device_name = "BobUbuntu".to_string();
+    cfg_b.identity.device_id = Uuid::from_u128(2);
+    cfg_b.lan.broadcast_interface = Some("no-interface-for-test".to_string());
+    cfg_b.lan.enabled = true;
+    cfg_b.lan.listen_port = port_b;
+    cfg_b.lan.udp_beacon_port = udp_port;
+    cfg_b.save(&paths_b.config_file).unwrap();
 
-    let eng_a2 = SyncEngine::start(paths_a2, None, false).await.unwrap();
-    let eng_b2 = SyncEngine::start(paths_b2, None, false).await.unwrap();
+    let eng_a = SyncEngine::start(paths_a, None, false).await.unwrap();
+    let eng_b = SyncEngine::start(paths_b.clone(), None, false)
+        .await
+        .unwrap();
 
     // Alice starts pairing to Bob (starts in WaitingApproval until Bob picks Direct or PIN)
-    let out_pair = eng_a2
+    let out_pair = eng_a
         .start_pairing(&format!("127.0.0.1:{port_b}"))
         .await
         .unwrap();
@@ -389,7 +364,7 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
     // Wait for Bob to register incoming pair request
     let incoming = tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let list = eng_b2.list_incoming_pairs().await;
+            let list = eng_b.list_incoming_pairs().await;
             if let Some(first) = list.first() {
                 break first.clone();
             }
@@ -401,12 +376,12 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
     assert_eq!(incoming.status, IncomingPairStatus::Pending);
 
     // Bob selects RequirePin -> status becomes PinIssued and Alice receives PairModeSelected
-    eng_b2
+    eng_b
         .respond_incoming_pair(incoming.request_id, PairResponseAction::RequirePin)
         .await
         .unwrap();
 
-    let updated_b = eng_b2.list_incoming_pairs().await;
+    let updated_b = eng_b.list_incoming_pairs().await;
     assert_eq!(updated_b[0].status, IncomingPairStatus::PinIssued);
 
     // Wrong PIN must fail without tearing down the session
@@ -415,22 +390,22 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
     } else {
         "000000"
     };
-    assert!(eng_a2
+    assert!(eng_a
         .submit_pair_pin(out_pair.session_id, wrong_pin)
         .await
         .is_err());
 
     // Retrying with the valid PIN must succeed
-    let trusted = eng_a2
+    let trusted = eng_a
         .submit_pair_pin(out_pair.session_id, &incoming.pin)
         .await
         .unwrap();
-    assert_eq!(trusted.device_name, "BobWindows");
+    assert_eq!(trusted.device_name, "BobUbuntu");
 
-    // Wait for Bob to persist trusted peer, then add DirectPeer profile on Alice
+    // Establish the paired connection using the saved IP and the non-default port.
     let shared_sec = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
-            let bob_cfg = eng_b2.get_config().await;
+            let bob_cfg = eng_b.get_config().await;
             if let Some(tp) = bob_cfg.trusted_peers.first() {
                 break tp.shared_secret.clone();
             }
@@ -439,7 +414,33 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
     })
     .await
     .expect("Bob did not persist trusted peer after pairing");
-    eng_a2
+    tokio::time::timeout(Duration::from_secs(6), async {
+        while eng_a.snapshot().await.connected_peers_count != 1 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("Pairing did not connect using the saved P2P endpoint");
+
+    eng_b.shutdown().await;
+    tokio::time::timeout(Duration::from_secs(6), async {
+        while eng_a.snapshot().await.connected_peers_count != 0 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("Stopped LAN peer still appeared connected");
+
+    let eng_b = SyncEngine::start(paths_b, None, false).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        while eng_a.snapshot().await.connected_peers_count != 1 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("LAN peer did not reconnect after restart");
+
+    eng_a
         .save_profile(ConnectionProfile {
             id: Uuid::new_v4(),
             name: "Bob Direct".to_string(),
@@ -457,8 +458,8 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
 
     tokio::time::timeout(Duration::from_secs(6), async {
         loop {
-            if eng_a2.snapshot().await.connected_peers_count >= 1
-                && eng_b2.snapshot().await.connected_peers_count >= 1
+            if eng_a.snapshot().await.connected_peers_count >= 1
+                && eng_b.snapshot().await.connected_peers_count >= 1
             {
                 break;
             }
@@ -468,13 +469,13 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
     .await
     .expect("Paired peers did not connect directly");
 
-    eng_a2
+    eng_a
         .inject_local_clipboard(ClipboardPayload::Text("Paired direct P2P ok!".to_string()))
         .await;
 
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            if eng_b2
+            if eng_b
                 .get_history()
                 .await
                 .iter()
@@ -488,10 +489,10 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
     .await
     .expect("Bob did not receive direct paired clipboard");
 
-    eng_a2.shutdown().await;
-    eng_b2.shutdown().await;
-    let _ = fs::remove_dir_all(&base_a2);
-    let _ = fs::remove_dir_all(&base_b2);
+    eng_a.shutdown().await;
+    eng_b.shutdown().await;
+    let _ = fs::remove_dir_all(&base_a);
+    let _ = fs::remove_dir_all(&base_b);
 }
 
 #[tokio::test]

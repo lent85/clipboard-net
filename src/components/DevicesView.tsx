@@ -6,6 +6,7 @@ import {
   Loader2,
   Monitor,
   Radar,
+  RefreshCw,
   ShieldCheck,
   Trash2,
   Volume2,
@@ -37,6 +38,7 @@ interface Props {
     direction: SyncDirection | null
   ) => Promise<void>;
   onRevokePeer: (deviceId: string) => Promise<void>;
+  onReconnectLanPeer: (deviceId: string) => Promise<void>;
   onPingPeers: () => Promise<void>;
 }
 
@@ -58,6 +60,7 @@ export function DevicesView({
   onDismissOutboundPair,
   onUpdatePeerSettings,
   onRevokePeer,
+  onReconnectLanPeer,
   onPingPeers,
 }: Props) {
   const [manualAddr, setManualAddr] = useState("");
@@ -222,6 +225,7 @@ export function DevicesView({
           {/* Paired Trusted Devices */}
           {snapshot.trusted_peers.map((tp) => {
             const active = activeById.get(tp.device_id);
+            const lanStatus = snapshot.lan_peer_statuses.find((status) => status.profile_id === tp.device_id);
             return (
               <div
                 key={tp.device_id}
@@ -261,13 +265,26 @@ export function DevicesView({
                             )}
                           </>
                         ) : (
-                          <span>Offline · Last IP {tp.last_addr ?? "unknown"}</span>
+                          <span>
+                            {lanStatus?.state === "reconnecting" ? "Reconnecting" : lanStatus?.state === "connecting" ? "Connecting" : "Offline"}
+                            {tp.last_addr && ` · Saved address ${tp.last_addr}`}
+                          </span>
                         )}
                       </div>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-1">
+                    {!active && !tp.muted && snapshot.discovery_status.enabled && (
+                      <button
+                        type="button"
+                        onClick={() => onReconnectLanPeer(tp.device_id)}
+                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold text-cyan-700 hover:bg-cyan-500/10 dark:text-cyan-300"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        Reconnect
+                      </button>
+                    )}
                     <button
                       type="button"
                       title={tp.muted ? "Unmute peer" : "Mute peer"}
@@ -301,6 +318,11 @@ export function DevicesView({
                   </div>
                 </div>
 
+                {!active && lanStatus?.last_error && (
+                  <p className="mt-2 break-words text-[11px] text-amber-700 dark:text-amber-300">
+                    {lanStatus.last_error}
+                  </p>
+                )}
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-[11px] dark:border-slate-800">
                   <span className="inline-flex items-center gap-1 font-mono text-slate-400">
                     <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />

@@ -4,6 +4,7 @@ pub mod ws_client;
 
 use crate::config::{
     AppConfig, ConnectionProfile, ConnectionProfileKind, EmbeddedHubConfig, TrustedPeer,
+    DEFAULT_LAN_LISTEN_PORT,
 };
 use crate::crypto::{
     compute_auth_proof, decrypt_bytes, derive_key, derive_pairing_key, derive_room_id,
@@ -22,14 +23,19 @@ use serde::{Deserialize, Serialize};
 use ssh_tunnel::{start_ssh_tunnel, SshTunnelSpec};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch, Mutex, RwLock};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
-use ws_client::{connect_websocket, recv_json_frame, send_json_frame};
+use ws_client::{
+    connect_websocket, recv_json_frame, send_json_frame, send_ws_message, ConnectFailure,
+};
+
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
+const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct EmbeddedHubStatus {
@@ -145,6 +151,11 @@ pub enum TransportEvent {
     IncomingPairChanged(Vec<IncomingPairUi>),
     OutboundPairUpdated(OutboundPairInfo),
     PeerPaired(TrustedPeer),
+    LanEndpointConnected {
+        device_id: Uuid,
+        host: String,
+        port: u16,
+    },
     TopologyChanged,
     Log {
         level: String,
@@ -191,6 +202,9 @@ struct ChannelRouteConfig {
 
 #[derive(Clone)]
 enum ChannelDialSpec {
+    LanPeer {
+        last_url: Option<String>,
+    },
     DirectWs {
         url: String,
         cert_fingerprint: Option<String>,
@@ -218,6 +232,7 @@ pub struct TransportManager {
     total_tx_bytes: Arc<AtomicU64>,
     total_rx_bytes: Arc<AtomicU64>,
     ping_seq: Arc<AtomicU64>,
+    shutting_down: AtomicBool,
 }
 
 impl TransportManager {
@@ -248,6 +263,7 @@ impl TransportManager {
             total_tx_bytes: Arc::new(AtomicU64::new(0)),
             total_rx_bytes: Arc::new(AtomicU64::new(0)),
             ping_seq: Arc::new(AtomicU64::new(1)),
+            shutting_down: AtomicBool::new(false),
         });
 
         let evt_bridge = evt_tx.clone();
@@ -304,50 +320,8 @@ impl TransportManager {
             .collect();
         *self.direct_peer_secrets.write().await = dp_secrets;
 
-        // 1. P2P LAN server + discovery
-        if config.lan.enabled {
-            let need_restart = {
-                let guard = self.p2p_server.lock().await;
-                guard
-                    .as_ref()
-                    .map(|s| s.bound_port != config.lan.listen_port)
-                    .unwrap_or(true)
-            };
-            if need_restart {
-                if let Some(old) = self.p2p_server.lock().await.take() {
-                    old.stop().await;
-                }
-                match start_p2p_server(
-                    config.lan.listen_port,
-                    self.identity.clone(),
-                    self.trusted_peers.clone(),
-                    self.direct_peer_secrets.clone(),
-                    self.p2p_evt_tx.clone(),
-                )
-                .await
-                {
-                    Ok(handle) => {
-                        let port = handle.bound_port;
-                        *self.p2p_server.lock().await = Some(handle);
-                        self.discovery
-                            .start(config.identity.clone(), port, config.lan.udp_beacon_port)
-                            .await;
-                    }
-                    Err(e) => {
-                        warn!("{e}");
-                        let _ = self.evt_tx.send(TransportEvent::Log {
-                            level: "error".to_string(),
-                            message: e,
-                        });
-                    }
-                }
-            }
-        } else {
-            self.discovery.stop().await;
-            if let Some(old) = self.p2p_server.lock().await.take() {
-                old.stop().await;
-            }
-        }
+        self.reconcile_lan(config).await;
+        self.sync_lan_autoconnect(config).await;
 
         // 2. Embedded Hub
         self.reconcile_embedded_hub(&config.embedded_hub, &config.identity)
@@ -358,6 +332,57 @@ impl TransportManager {
             .await;
 
         let _ = self.evt_tx.send(TransportEvent::TopologyChanged);
+    }
+
+    pub(crate) async fn reconcile_lan(&self, config: &AppConfig) {
+        let mut server = self.p2p_server.lock().await;
+        if self.shutting_down.load(Ordering::Relaxed) {
+            return;
+        }
+        if !config.lan.enabled {
+            self.discovery.stop().await;
+            if let Some(old) = server.take() {
+                old.stop().await;
+            }
+            return;
+        }
+
+        if server
+            .as_ref()
+            .is_none_or(|s| s.listen_port != config.lan.listen_port || s.is_finished())
+        {
+            if let Some(old) = server.take() {
+                self.discovery.stop().await;
+                old.stop().await;
+            }
+            match start_p2p_server(
+                config.lan.listen_port,
+                self.identity.clone(),
+                self.trusted_peers.clone(),
+                self.direct_peer_secrets.clone(),
+                self.p2p_evt_tx.clone(),
+            )
+            .await
+            {
+                Ok(handle) => *server = Some(handle),
+                Err(error) => {
+                    if self.discovery.status().await.detail != error {
+                        warn!("{error}");
+                        let _ = self.evt_tx.send(TransportEvent::Log {
+                            level: "error".to_string(),
+                            message: error.clone(),
+                        });
+                    }
+                    self.discovery.listener_failed(error).await;
+                    return;
+                }
+            }
+        }
+        if let Some(handle) = server.as_ref() {
+            self.discovery
+                .start(&config.identity, handle.bound_port, &config.lan)
+                .await;
+        }
     }
 
     async fn reconcile_embedded_hub(
@@ -501,7 +526,6 @@ impl TransportManager {
             return;
         }
 
-        let discovered = self.discovery.list_peers().await;
         let inbound_ids: HashSet<Uuid> = {
             if let Some(srv) = self.p2p_server.lock().await.as_ref() {
                 srv.state
@@ -518,9 +542,17 @@ impl TransportManager {
 
         let my_id = config.identity.device_id;
         let mut auto = self.auto_lan_peers.write().await;
+        if self.shutting_down.load(Ordering::Relaxed) {
+            return;
+        }
 
-        // Clean up peers no longer trusted or already inbound-connected
-        let trusted_ids: HashSet<Uuid> = config.trusted_peers.iter().map(|p| p.device_id).collect();
+        // The smaller UUID normally initiates the connection. An existing inbound link
+        // already provides bidirectional sync.
+        let trusted_ids: HashSet<_> = config
+            .trusted_peers
+            .iter()
+            .map(|peer| peer.device_id)
+            .collect();
         auto.retain(|id, h| {
             let keep = trusted_ids.contains(id) && !inbound_ids.contains(id);
             if !keep {
@@ -529,35 +561,50 @@ impl TransportManager {
             keep
         });
 
-        for tp in &config.trusted_peers {
-            if tp.muted || inbound_ids.contains(&tp.device_id) || auto.contains_key(&tp.device_id) {
+        for peer in &config.trusted_peers {
+            if peer.muted
+                || my_id >= peer.device_id
+                || inbound_ids.contains(&peer.device_id)
+                || auto.contains_key(&peer.device_id)
+            {
                 continue;
             }
-            // Deterministic dialer: smaller UUID dials, OR dial if discovered and not inbound
-            let disc = discovered.iter().find(|d| d.device_id == tp.device_id);
-            let target = disc.and_then(|d| d.addrs.first().map(|ip| (ip.clone(), d.port)));
-
-            if let Some((ip, port)) = target {
-                if my_id < tp.device_id {
-                    if let Ok(key) = derive_key(&tp.shared_secret, "clipnet-peer-v1") {
-                        let route = ChannelRouteConfig {
-                            id: tp.device_id,
-                            name: format!("{} (LAN)", tp.device_name),
-                            kind_label: "lan_p2p".to_string(),
-                            transport_kind: "LAN P2P".to_string(),
-                            e2ee_key: key,
-                            auth_secret: tp.shared_secret.clone(),
-                            spec: ChannelDialSpec::DirectWs {
-                                url: format!("ws://{ip}:{port}/ws/p2p"),
-                                cert_fingerprint: None,
-                            },
-                        };
-                        let ch = self.spawn_outbound_channel(route);
-                        auto.insert(tp.device_id, ch);
-                    }
-                }
+            if let Some(route) = lan_route(peer) {
+                auto.insert(peer.device_id, self.spawn_outbound_channel(route));
             }
         }
+    }
+
+    pub async fn reconnect_lan_peer(
+        self: &Arc<Self>,
+        config: &AppConfig,
+        id: Uuid,
+    ) -> Result<(), String> {
+        if !config.lan.enabled {
+            return Err("Enable LAN Auto-Discovery to reconnect".to_string());
+        }
+        let peer = config
+            .trusted_peers
+            .iter()
+            .find(|peer| peer.device_id == id && !peer.muted)
+            .ok_or_else(|| "No unmuted trusted device with this ID".to_string())?;
+        let route = lan_route(peer).ok_or_else(|| "Invalid pairing configuration".to_string())?;
+
+        let server = self.p2p_server.lock().await;
+        if let Some(server) = server.as_ref() {
+            if server.state.active_links.read().await.contains_key(&id) {
+                return Ok(());
+            }
+        }
+        let mut auto = self.auto_lan_peers.write().await;
+        if self.shutting_down.load(Ordering::Relaxed) {
+            return Err("ClipboardNet is shutting down".to_string());
+        }
+        if let Some(old) = auto.remove(&id) {
+            let _ = old.shutdown_tx.send(true);
+        }
+        auto.insert(id, self.spawn_outbound_channel(route));
+        Ok(())
     }
 
     fn spawn_outbound_channel(
@@ -598,11 +645,15 @@ impl TransportManager {
 
         tokio::spawn(async move {
             let mut attempt: u32 = 0;
+            let is_lan = matches!(&route.spec, ChannelDialSpec::LanPeer { .. });
+            let requires_heartbeat = is_lan || route.kind_label == "direct_peer";
+            let mut tried_urls = HashSet::new();
+            let mut last_working_url = None;
             loop {
                 if *shutdown_rx.borrow() {
                     break;
                 }
-                attempt += 1;
+                attempt = attempt.saturating_add(1);
                 {
                     let mut st = status_c.write().await;
                     st.state = if attempt == 1 {
@@ -620,22 +671,65 @@ impl TransportManager {
                 let _ = mgr.evt_tx.send(TransportEvent::TopologyChanged);
 
                 let mut ssh_handle = None;
-                let dial_result = match &route.spec {
-                    ChannelDialSpec::DirectWs {
-                        url,
-                        cert_fingerprint,
-                    } => connect_websocket(url, cert_fingerprint.as_deref()).await,
-                    ChannelDialSpec::SshForwardedHub { ssh } => match start_ssh_tunnel(ssh).await {
-                        Ok(h) => {
-                            let local_url = format!("ws://127.0.0.1:{}/ws/hub", h.local_port);
-                            ssh_handle = Some(h);
-                            connect_websocket(&local_url, None).await
+                let mut lan_url = None;
+                let dial = async {
+                    match &route.spec {
+                        ChannelDialSpec::LanPeer { last_url } => {
+                            let candidates = lan_candidate_urls(
+                                &mgr.discovery,
+                                route.id,
+                                last_working_url.as_deref(),
+                                last_url.as_deref(),
+                            )
+                            .await;
+                            if candidates.iter().all(|url| tried_urls.contains(url)) {
+                                tried_urls.clear();
+                            }
+                            let Some(url) =
+                                candidates.into_iter().find(|url| !tried_urls.contains(url))
+                            else {
+                                return Err(ConnectFailure::new(
+                                    "Waiting for a LAN address for this device",
+                                ));
+                            };
+                            tried_urls.insert(url.clone());
+                            let result = tokio::time::timeout(
+                                Duration::from_secs(5),
+                                connect_websocket(&url, None),
+                            )
+                            .await
+                            .unwrap_or_else(|_| {
+                                Err(ConnectFailure::new(format!(
+                                    "Connection to {url} timed out"
+                                )))
+                            });
+                            lan_url = Some(url);
+                            result
                         }
-                        Err(msg) => Err(ws_client::ConnectFailure {
-                            message: msg,
-                            observed_cert_fingerprint: None,
-                        }),
-                    },
+                        ChannelDialSpec::DirectWs {
+                            url,
+                            cert_fingerprint,
+                        } => connect_websocket(url, cert_fingerprint.as_deref()).await,
+                        ChannelDialSpec::SshForwardedHub { ssh } => match start_ssh_tunnel(ssh)
+                            .await
+                        {
+                            Ok(h) => {
+                                let local_url = format!("ws://127.0.0.1:{}/ws/hub", h.local_port);
+                                ssh_handle = Some(h);
+                                connect_websocket(&local_url, None).await
+                            }
+                            Err(msg) => Err(ConnectFailure::new(msg)),
+                        },
+                    }
+                };
+                let dial_result = tokio::select! {
+                    result = dial => result,
+                    _ = shutdown_rx.changed() => {
+                        if let Some(h) = ssh_handle.take() {
+                            h.stop().await;
+                        }
+                        break;
+                    }
                 };
 
                 let ws = match dial_result {
@@ -653,7 +747,8 @@ impl TransportManager {
                         }
                         let _ = mgr.evt_tx.send(TransportEvent::TopologyChanged);
 
-                        let backoff_secs = (1u64 << attempt.min(5)).min(30);
+                        let backoff_secs =
+                            (1u64 << attempt.min(5)).min(if is_lan { 4 } else { 30 });
                         tokio::select! {
                             _ = shutdown_rx.changed() => {
                                 if *shutdown_rx.borrow() { break; }
@@ -674,27 +769,44 @@ impl TransportManager {
                     protocol_version: PROTOCOL_VERSION,
                     auth_proof: compute_auth_proof(&route.auth_secret, id_now.device_id),
                 };
-                if let Err(e) = send_json_frame(&mut sink, &hello).await {
-                    if let Some(h) = ssh_handle.take() {
-                        h.stop().await;
+                let handshake = async {
+                    send_json_frame(&mut sink, &hello).await?;
+                    tokio::time::timeout(
+                        Duration::from_secs(10),
+                        recv_json_frame::<WireFrame>(&mut stream),
+                    )
+                    .await
+                    .map_err(|_| "Timed out waiting for Welcome".to_string())?
+                    .ok_or_else(|| "Connection closed before Welcome".to_string())?
+                };
+                let welcome = tokio::select! {
+                    result = handshake => result,
+                    _ = shutdown_rx.changed() => {
+                        if let Some(h) = ssh_handle.take() {
+                            h.stop().await;
+                        }
+                        break;
                     }
-                    status_c.write().await.last_error = Some(e);
-                    tokio::time::sleep(Duration::from_secs(2)).await;
-                    continue;
-                }
-
-                // Wait for Welcome
-                let welcome_res = tokio::time::timeout(
-                    Duration::from_secs(10),
-                    recv_json_frame::<WireFrame>(&mut stream),
-                )
-                .await;
-                match welcome_res {
-                    Ok(Some(Ok(WireFrame::Welcome {
+                };
+                match welcome {
+                    Ok(WireFrame::Welcome {
                         server_name,
                         peers: initial_peers,
                         ..
-                    }))) => {
+                    }) if !is_lan
+                        || initial_peers.iter().any(|peer| peer.device_id == route.id) =>
+                    {
+                        if let Some(url) = lan_url.as_deref() {
+                            if let Ok((_, host, port, _)) = ws_client::parse_ws_url(url) {
+                                let _ = mgr.evt_tx.send(TransportEvent::LanEndpointConnected {
+                                    device_id: route.id,
+                                    host,
+                                    port,
+                                });
+                            }
+                        }
+                        last_working_url = lan_url;
+                        tried_urls.clear();
                         attempt = 0;
                         let filtered: Vec<PeerInfo> = initial_peers
                             .into_iter()
@@ -714,7 +826,7 @@ impl TransportManager {
                         }
                         let _ = mgr.evt_tx.send(TransportEvent::TopologyChanged);
                     }
-                    Ok(Some(Ok(WireFrame::Error { message, .. }))) => {
+                    Ok(WireFrame::Error { message, .. }) => {
                         if let Some(h) = ssh_handle.take() {
                             h.stop().await;
                         }
@@ -726,23 +838,36 @@ impl TransportManager {
                         let _ = mgr.evt_tx.send(TransportEvent::TopologyChanged);
                         tokio::select! {
                             _ = shutdown_rx.changed() => { if *shutdown_rx.borrow() { break; } }
-                            _ = tokio::time::sleep(Duration::from_secs(8)) => {}
+                            _ = tokio::time::sleep(Duration::from_secs(if is_lan { 2 } else { 8 })) => {}
                         }
                         continue;
                     }
-                    _ => {
+                    result => {
                         if let Some(h) = ssh_handle.take() {
                             h.stop().await;
                         }
-                        status_c.write().await.last_error =
-                            Some("Timed out waiting for Welcome".to_string());
+                        status_c.write().await.last_error = Some(match result {
+                            Err(error) => error,
+                            Ok(WireFrame::Welcome { .. }) => {
+                                "Connected to a different LAN device".to_string()
+                            }
+                            Ok(_) => "Unexpected response while waiting for Welcome".to_string(),
+                        });
                         tokio::time::sleep(Duration::from_secs(3)).await;
                         continue;
                     }
                 }
 
                 // Active loop
-                let mut ping_tick = tokio::time::interval(Duration::from_secs(5));
+                let mut ping_tick = tokio::time::interval(HEARTBEAT_INTERVAL);
+                ping_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                let mut last_pong = tokio::time::Instant::now();
+                if *shutdown_rx.borrow() {
+                    if let Some(h) = ssh_handle.take() {
+                        h.stop().await;
+                    }
+                    return;
+                }
                 loop {
                     tokio::select! {
                         _ = shutdown_rx.changed() => {
@@ -754,6 +879,10 @@ impl TransportManager {
                             }
                         }
                         _ = ping_tick.tick() => {
+                            if requires_heartbeat && last_pong.elapsed() >= HEARTBEAT_TIMEOUT {
+                                status_c.write().await.last_error = Some("Heartbeat timed out".to_string());
+                                break;
+                            }
                             let seq = mgr.ping_seq.fetch_add(1, Ordering::Relaxed);
                             let ping = WireFrame::Ping {
                                 seq,
@@ -784,7 +913,7 @@ impl TransportManager {
                                     };
                                     if let Ok(txt) = serde_json::to_string(&frame) {
                                         let len = txt.len() as u64;
-                                        if sink.send(Message::Text(txt.into())).await.is_err() {
+                                        if send_ws_message(&mut sink, Message::Text(txt.into())).await.is_err() {
                                             break;
                                         }
                                         tx_c.fetch_add(len, Ordering::Relaxed);
@@ -809,13 +938,16 @@ impl TransportManager {
                                     let _ = mgr.evt_tx.send(TransportEvent::TopologyChanged);
                                 }
                                 Some(Ok(WireFrame::Pong { sent_at_ms, .. })) => {
+                                    last_pong = tokio::time::Instant::now();
                                     let rtt = (Utc::now().timestamp_millis() - sent_at_ms).max(0) as u32;
                                     *rtt_c.write().await = Some(rtt);
                                     status_c.write().await.rtt_ms = Some(rtt);
                                     let _ = mgr.evt_tx.send(TransportEvent::TopologyChanged);
                                 }
                                 Some(Ok(WireFrame::Ping { seq, sent_at_ms })) => {
-                                    let _ = send_json_frame(&mut sink, &WireFrame::Pong { seq, sent_at_ms }).await;
+                                    if send_json_frame(&mut sink, &WireFrame::Pong { seq, sent_at_ms }).await.is_err() {
+                                        break;
+                                    }
                                 }
                                 Some(Ok(WireFrame::Encrypted { sender_id, envelope, .. })) => {
                                     if sender_id == id_now.device_id {
@@ -866,6 +998,16 @@ impl TransportManager {
                 peers_c.write().await.clear();
                 *since_c.write().await = None;
                 *rtt_c.write().await = None;
+                {
+                    let mut status = status_c.write().await;
+                    status.state = "reconnecting".to_string();
+                    status.rtt_ms = None;
+                    status.peer_count = 0;
+                    status.detail = status
+                        .last_error
+                        .clone()
+                        .unwrap_or_else(|| "Connection closed".to_string());
+                }
                 let _ = mgr.evt_tx.send(TransportEvent::TopologyChanged);
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
@@ -1006,9 +1148,7 @@ impl TransportManager {
             os: os.clone(),
             fingerprint: fingerprint.clone(),
         };
-        let remote_host = ws_client::parse_ws_url(&url)
-            .map(|(_, h, _, _)| h)
-            .unwrap_or_else(|_| trimmed.to_string());
+        let (_, remote_host, remote_port, _) = ws_client::parse_ws_url(&url)?;
 
         let now_ms = Utc::now().timestamp_millis();
         let mut info = OutboundPairInfo {
@@ -1152,6 +1292,7 @@ impl TransportManager {
                                                     fingerprint: target_info.fingerprint.clone(),
                                                     shared_secret,
                                                     last_addr: Some(remote_host.clone()),
+                                                    last_port: Some(remote_port),
                                                     muted: false,
                                                     direction_override: None,
                                                     paired_at_ms: Utc::now().timestamp_millis(),
@@ -1316,6 +1457,7 @@ impl TransportManager {
         let start = tokio::time::Instant::now();
         let mut ssh_handle = None;
         let ws_res = match route.spec {
+            ChannelDialSpec::LanPeer { .. } => unreachable!("LAN routes are not saved profiles"),
             ChannelDialSpec::DirectWs {
                 url,
                 cert_fingerprint,
@@ -1431,10 +1573,12 @@ impl TransportManager {
         }
 
         // 2. Auto-LAN outbound
+        let mut lan_peer_statuses = Vec::new();
         for (pid, ch) in self.auto_lan_peers.read().await.iter() {
             if seen_ids.contains(pid) {
                 continue;
             }
+            lan_peer_statuses.push(ch.status.read().await.clone());
             let peers = ch.peers.read().await;
             if let Some(p) = peers.first() {
                 seen_ids.insert(p.device_id);
@@ -1520,6 +1664,7 @@ impl TransportManager {
         TransportSnapshot {
             active_peers,
             profile_statuses,
+            lan_peer_statuses,
             embedded_hub: hub_status,
             avg_rtt_ms,
             total_tx_bytes: self.total_tx_bytes.load(Ordering::Relaxed),
@@ -1528,9 +1673,13 @@ impl TransportManager {
     }
 
     pub async fn shutdown(&self) {
-        self.discovery.stop().await;
-        if let Some(p2p) = self.p2p_server.lock().await.take() {
-            p2p.stop().await;
+        self.shutting_down.store(true, Ordering::Relaxed);
+        {
+            let mut server = self.p2p_server.lock().await;
+            self.discovery.stop().await;
+            if let Some(p2p) = server.take() {
+                p2p.stop().await;
+            }
         }
         if let Some(hub) = self.embedded_hub.lock().await.take() {
             hub.shutdown().await;
@@ -1548,6 +1697,7 @@ impl TransportManager {
 pub struct TransportSnapshot {
     pub active_peers: Vec<ActivePeerSnapshot>,
     pub profile_statuses: Vec<ProfileRuntimeStatus>,
+    pub lan_peer_statuses: Vec<ProfileRuntimeStatus>,
     pub embedded_hub: EmbeddedHubStatus,
     pub avg_rtt_ms: Option<u32>,
     pub total_tx_bytes: u64,
@@ -1561,6 +1711,54 @@ fn profile_kind_label(kind: &ConnectionProfileKind) -> &'static str {
         ConnectionProfileKind::WanRelay { .. } => "wan_relay",
         ConnectionProfileKind::SshTunnel { .. } => "ssh_tunnel",
     }
+}
+
+fn lan_route(peer: &TrustedPeer) -> Option<ChannelRouteConfig> {
+    let e2ee_key = derive_key(&peer.shared_secret, "clipnet-peer-v1").ok()?;
+    let last_url = peer.last_addr.as_deref().map(|host| {
+        let port = peer.last_port.unwrap_or(DEFAULT_LAN_LISTEN_PORT);
+        if let Ok(ip) = host.parse::<std::net::Ipv6Addr>() {
+            format!("ws://[{ip}]:{port}/ws/p2p")
+        } else {
+            format!("ws://{host}:{port}/ws/p2p")
+        }
+    });
+    Some(ChannelRouteConfig {
+        id: peer.device_id,
+        name: format!("{} (LAN)", peer.device_name),
+        kind_label: "lan_p2p".to_string(),
+        transport_kind: "LAN P2P".to_string(),
+        e2ee_key,
+        auth_secret: peer.shared_secret.clone(),
+        spec: ChannelDialSpec::LanPeer { last_url },
+    })
+}
+
+async fn lan_candidate_urls(
+    discovery: &DiscoveryService,
+    id: Uuid,
+    last_working: Option<&str>,
+    last_saved: Option<&str>,
+) -> Vec<String> {
+    let mut urls = Vec::new();
+    if let Some(peer) = discovery
+        .list_peers()
+        .await
+        .into_iter()
+        .find(|peer| peer.device_id == id)
+    {
+        urls.extend(
+            peer.addrs
+                .into_iter()
+                .map(|ip| format!("ws://{ip}:{}/ws/p2p", peer.port)),
+        );
+    }
+    for url in last_working.into_iter().chain(last_saved) {
+        if !urls.iter().any(|candidate| candidate == url) {
+            urls.push(url.to_string());
+        }
+    }
+    urls
 }
 
 fn route_from_profile(profile: &ConnectionProfile) -> Option<ChannelRouteConfig> {
@@ -1663,5 +1861,89 @@ fn route_from_profile(profile: &ConnectionProfile) -> Option<ChannelRouteConfig>
                 },
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn lan_peer_without_heartbeat_is_marked_offline() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let peer_id = Uuid::from_u128(2);
+        let remote = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            ws.next().await.unwrap().unwrap();
+            let welcome = WireFrame::Welcome {
+                server_name: "Silent peer".to_string(),
+                server_mode: "p2p".to_string(),
+                peers: vec![PeerInfo {
+                    device_id: peer_id,
+                    device_name: "Silent peer".to_string(),
+                    os: "ubuntu".to_string(),
+                    fingerprint: String::new(),
+                }],
+            };
+            ws.send(Message::Text(
+                serde_json::to_string(&welcome).unwrap().into(),
+            ))
+            .await
+            .unwrap();
+            // Keep reading without answering application heartbeats. The TCP connection stays open.
+            while ws.next().await.is_some() {}
+        });
+
+        let mut config = AppConfig::default();
+        config.identity.device_id = Uuid::from_u128(1);
+        config.trusted_peers.push(TrustedPeer {
+            device_id: peer_id,
+            device_name: "Silent peer".to_string(),
+            os: "ubuntu".to_string(),
+            fingerprint: String::new(),
+            shared_secret: generate_secret_hex(),
+            last_addr: Some("127.0.0.1".to_string()),
+            last_port: Some(port),
+            muted: false,
+            direction_override: None,
+            paired_at_ms: 0,
+        });
+        let (manager, _) = TransportManager::new(
+            &config,
+            PathBuf::new(),
+            Arc::new(DiscoveryService::new()),
+            None,
+        );
+        manager.sync_lan_autoconnect(&config).await;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while manager.snapshot(&config).await.active_peers.is_empty() {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("The test peer did not connect");
+
+        tokio::time::pause();
+        tokio::time::advance(HEARTBEAT_TIMEOUT + HEARTBEAT_INTERVAL).await;
+        let snapshot = tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                let snapshot = manager.snapshot(&config).await;
+                if snapshot.active_peers.is_empty() {
+                    break snapshot;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("The silent LAN peer still appeared connected");
+        assert_eq!(
+            snapshot.lan_peer_statuses[0].last_error.as_deref(),
+            Some("Heartbeat timed out")
+        );
+
+        manager.shutdown().await;
+        remote.abort();
     }
 }

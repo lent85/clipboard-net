@@ -223,6 +223,7 @@ pub fn run() {
             commands::cancel_pairing,
             commands::update_peer_settings,
             commands::revoke_peer,
+            commands::reconnect_lan_peer,
             commands::ping_peers,
             commands::update_lan_config,
             commands::update_embedded_hub,

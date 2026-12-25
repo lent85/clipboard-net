@@ -35,7 +35,8 @@ hyper-util = { version = "0.1", features = ["tokio", "http1", "server-auto", "se
 tower = "0.5"
 mdns-sd = "0.13"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp"] }
-local-ip-address = "0.6"
+if-addrs = "0.13"
+ipnet = { version = "2", features = ["serde"] }
 hostname = "0.4"
 directories = "6"
 urlencoding = "2"

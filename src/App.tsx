@@ -172,6 +172,22 @@ export function App() {
 
   // Apply Dark / Light / System theme
   useEffect(() => {
+    if (tab !== "connections") return;
+    let cancelled = false;
+    const refresh = () => {
+      api.getLocalIps().then((ips) => {
+        if (!cancelled) setLocalIps(ips);
+      }).catch(() => {});
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [tab]);
+
+  useEffect(() => {
     if (!config) return;
     const apply = () => {
       const prefersDark = window.matchMedia(
@@ -318,6 +334,13 @@ export function App() {
                 onRevokePeer={async (id) => {
                   setSnapshot(await api.revokePeer(id));
                   setConfig(await api.getConfig());
+                }}
+                onReconnectLanPeer={async (id) => {
+                  try {
+                    await api.reconnectLanPeer(id);
+                  } catch (error) {
+                    pushToast("error", "Reconnect failed", String(error));
+                  }
                 }}
                 onPingPeers={() => api.pingPeers()}
               />

@@ -1,5 +1,6 @@
 use crate::crypto::{generate_secret_hex, DeviceIdentity};
 use directories::{ProjectDirs, UserDirs};
+use ipnet::Ipv4Net;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -94,19 +95,36 @@ impl Default for EmbeddedHubConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+pub const DEFAULT_LAN_LISTEN_PORT: u16 = 48215;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
 pub struct LanDiscoveryConfig {
     pub enabled: bool,
     pub listen_port: u16,
     pub udp_beacon_port: u16,
+    pub broadcast_interface: Option<String>,
+    pub ignore_docker_interfaces: bool,
+    pub ignored_ipv4_cidrs: Vec<Ipv4Net>,
 }
 
 impl Default for LanDiscoveryConfig {
     fn default() -> Self {
         Self {
             enabled: true,
-            listen_port: 48215,
+            listen_port: DEFAULT_LAN_LISTEN_PORT,
             udp_beacon_port: 48216,
+            broadcast_interface: None,
+            ignore_docker_interfaces: true,
+            ignored_ipv4_cidrs: [
+                "172.17.0.0/16",
+                "172.18.0.0/15",
+                "172.20.0.0/14",
+                "172.24.0.0/13",
+            ]
+            .into_iter()
+            .map(|cidr| cidr.parse().expect("valid Docker CIDR"))
+            .collect(),
         }
     }
 }
@@ -119,6 +137,8 @@ pub struct TrustedPeer {
     pub fingerprint: String,
     pub shared_secret: String,
     pub last_addr: Option<String>,
+    #[serde(default)]
+    pub last_port: Option<u16>,
     pub muted: bool,
     pub direction_override: Option<SyncDirection>,
     pub paired_at_ms: i64,

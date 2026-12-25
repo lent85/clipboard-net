@@ -68,6 +68,9 @@ export interface LanDiscoveryConfig {
   enabled: boolean;
   listen_port: number;
   udp_beacon_port: number;
+  broadcast_interface: string | null;
+  ignore_docker_interfaces: boolean;
+  ignored_ipv4_cidrs: string[];
 }
 
 export interface DeviceIdentity {
@@ -84,6 +87,7 @@ export interface TrustedPeer {
   fingerprint: string;
   shared_secret: string;
   last_addr: string | null;
+  last_port: number | null;
   muted: boolean;
   direction_override: SyncDirection | null;
   paired_at_ms: number;
@@ -217,6 +221,7 @@ export interface TelemetrySnapshot {
   discovered_peers: DiscoveredPeer[];
   trusted_peers: TrustedPeerSummary[];
   profile_statuses: ProfileRuntimeStatus[];
+  lan_peer_statuses: ProfileRuntimeStatus[];
   embedded_hub: EmbeddedHubStatus;
   discovery_status: DiscoveryStatus;
   clipboard_health: ClipboardHealth;

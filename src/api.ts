@@ -58,6 +58,7 @@ export const api = {
       directionOverride,
     }),
   revokePeer: (deviceId: string) => invoke<TelemetrySnapshot>("revoke_peer", { deviceId }),
+  reconnectLanPeer: (deviceId: string) => invoke<void>("reconnect_lan_peer", { deviceId }),
   pingPeers: () => invoke<void>("ping_peers"),
   updateLanConfig: (lan: LanDiscoveryConfig) =>
     invoke<TelemetrySnapshot>("update_lan_config", { lan }),
