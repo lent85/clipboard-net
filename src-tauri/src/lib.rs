@@ -1,66 +1,18 @@
 mod commands;
+mod main_window;
 mod single_instance;
 mod tray;
 
-use async_trait::async_trait;
-use clipnet_core::config::{AppPaths, EmbeddedHubConfig};
+use clipnet_core::config::AppPaths;
 use clipnet_core::engine::{EngineEvent, SyncEngine};
-use clipnet_core::transport::{EmbeddedHubHandle, EmbeddedHubProvider};
-use clipnet_hub::{HubConfig, HubHandle, HubServer};
+use clipnet_core::transport::OutboundPairState;
+use clipnet_hub::embedded::DesktopHubProvider;
 use commands::AppState;
-use std::net::SocketAddr;
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 use tracing_subscriber::EnvFilter;
 use tray::{init_tray, TrayController};
-
-struct HubHandleAdapter(HubHandle);
-
-#[async_trait]
-impl EmbeddedHubHandle for HubHandleAdapter {
-    fn tls_fingerprint(&self) -> Option<String> {
-        self.0.tls_fingerprint.clone()
-    }
-
-    fn client_count(&self) -> usize {
-        self.0.client_count()
-    }
-
-    fn bound_port(&self) -> u16 {
-        self.0.bound_addr.port()
-    }
-
-    async fn shutdown(&self) {
-        self.0.shutdown();
-    }
-}
-
-struct ClipnetEmbeddedHubProvider;
-
-#[async_trait]
-impl EmbeddedHubProvider for ClipnetEmbeddedHubProvider {
-    async fn start(
-        &self,
-        cfg: EmbeddedHubConfig,
-        cert_dir: PathBuf,
-        server_name: String,
-    ) -> Result<Box<dyn EmbeddedHubHandle>, String> {
-        let bind_addr: SocketAddr = format!("{}:{}", cfg.bind_addr.trim(), cfg.port)
-            .parse()
-            .map_err(|e| format!("Invalid bind address: {e}"))?;
-        let hub_cfg = HubConfig {
-            bind_addr,
-            use_tls: cfg.use_tls,
-            cert_dir,
-            hub_secret: Some(cfg.room_secret),
-            server_name,
-        };
-        let handle = HubServer::start(hub_cfg).await?;
-        Ok(Box::new(HubHandleAdapter(handle)))
-    }
-}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -73,9 +25,7 @@ pub fn run() {
 
     let start_minimized = std::env::args().any(|a| a == "--minimized");
 
-    let show_requested = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let callback_show_requested = show_requested.clone();
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().manage(main_window::MainWindow::default());
     #[cfg(desktop)]
     let builder = builder.plugin(tauri_plugin_single_instance::init(
         move |app, args, _cwd| {
@@ -84,8 +34,7 @@ pub fn run() {
                 "Secondary ClipboardNet instance detected; keeping primary instance active"
             );
             if single_instance::should_show_window(&args) {
-                callback_show_requested.store(true, std::sync::atomic::Ordering::SeqCst);
-                tray::show_main_window(app);
+                main_window::show(app);
             }
         },
     ));
@@ -104,17 +53,6 @@ pub fn run() {
             let tray_ctrl = Arc::new(TrayController::new());
             init_tray(&app_handle, engine_setup.clone())?;
 
-            // Show or hide initial window based on config or --minimized flag
-            let cfg = tauri::async_runtime::block_on(engine_setup.get_config());
-            if start_minimized || cfg.ui.start_minimized {
-                if let Some(win) = app.get_webview_window("main") {
-                    let _ = win.hide();
-                }
-            }
-            if show_requested.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                tray::show_main_window(&app_handle);
-            }
-
             // Bridge SyncEngine events -> Tauri events + Tray + Notifications
             let mut rx = engine_setup.subscribe();
             let tc = tray_ctrl.clone();
@@ -126,10 +64,14 @@ pub fn run() {
                     match rx.recv().await {
                         Ok(EngineEvent::Snapshot(snap)) => {
                             tc.update_from_snapshot(&ah, snap.as_ref());
-                            let _ = ah.emit("clipnet://snapshot", snap.as_ref());
+                            if ah.get_webview_window(main_window::LABEL).is_some() {
+                                let _ = ah.emit("clipnet://snapshot", snap.as_ref());
+                            }
                         }
                         Ok(EngineEvent::HistoryUpdated(history)) => {
-                            let _ = ah.emit("clipnet://history", &history);
+                            if ah.get_webview_window(main_window::LABEL).is_some() {
+                                let _ = ah.emit("clipnet://history", &history);
+                            }
                         }
                         Ok(EngineEvent::TransfersUpdated(xfers)) => {
                             let _ = ah.emit("clipnet://transfers", &xfers);
@@ -138,6 +80,22 @@ pub fn run() {
                             let _ = ah.emit("clipnet://pairing", &pairs);
                         }
                         Ok(EngineEvent::OutboundPairUpdated(info)) => {
+                            let state = ah.state::<AppState>();
+                            let mut active = state.outbound_pair.lock().unwrap();
+                            if matches!(
+                                info.state,
+                                OutboundPairState::WaitingApproval
+                                    | OutboundPairState::PinRequired
+                                    | OutboundPairState::Verifying
+                            ) {
+                                *active = Some(info.clone());
+                            } else if active
+                                .as_ref()
+                                .is_some_and(|pair| pair.session_id == info.session_id)
+                            {
+                                *active = None;
+                            }
+                            drop(active);
                             let _ = ah.emit("clipnet://outbound-pair", &info);
                         }
                         Ok(EngineEvent::Toast {
@@ -176,31 +134,41 @@ pub fn run() {
                 }
             });
 
+            let cfg = tauri::async_runtime::block_on(engine_setup.get_config());
+            main_window::start(
+                &app_handle,
+                start_minimized || cfg.ui.start_minimized,
+                cfg.ui.release_webview_on_close,
+            );
             Ok(())
         })
         .on_window_event(|window, event| {
+            if window.label() != main_window::LABEL {
+                return;
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 let Some(state) = window.try_state::<AppState>() else {
                     return;
                 };
                 let eng = state.engine.clone();
-                let minimize = tauri::async_runtime::block_on(async move {
-                    eng.get_config().await.ui.minimize_to_tray
-                });
-                if minimize {
-                    api.prevent_close();
-                    let _ = window.hide();
+                let ui = tauri::async_runtime::block_on(async move { eng.get_config().await.ui });
+                if ui.minimize_to_tray {
+                    if ui.release_webview_on_close {
+                        main_window::closing_to_tray(window.app_handle());
+                    } else {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    }
                 } else {
-                    let eng_s = state.engine.clone();
-                    tauri::async_runtime::block_on(async move {
-                        eng_s.shutdown().await;
-                    });
+                    main_window::closing_to_exit(window.app_handle());
                 }
             }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_snapshot,
             commands::get_config,
+            commands::take_open_pair_requests,
+            commands::get_outbound_pair,
             commands::update_config,
             commands::set_sync_direction,
             commands::get_history,
@@ -259,15 +227,34 @@ pub fn run() {
     };
 
     let engine = tauri::async_runtime::block_on(async {
-        SyncEngine::start(paths, Some(Arc::new(ClipnetEmbeddedHubProvider)), true).await
+        SyncEngine::start(paths, Some(Arc::new(DesktopHubProvider)), true).await
     })
     .expect("Failed to start ClipboardNet SyncEngine");
 
-    app.manage(AppState { engine });
+    app.manage(AppState {
+        engine,
+        outbound_pair: Mutex::new(None),
+    });
     app.manage(single_instance::InstanceLockState::new(instance_lock));
 
     app.run(|app_handle, event| match event {
+        tauri::RunEvent::ExitRequested {
+            code: None, api, ..
+        } => {
+            if main_window::prevent_last_window_exit(app_handle) {
+                api.prevent_exit();
+            }
+        }
+        tauri::RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::Destroyed,
+            ..
+        } if label == main_window::LABEL => {
+            main_window::destroyed(app_handle);
+        }
         tauri::RunEvent::Exit => {
+            let engine = app_handle.state::<AppState>().engine.clone();
+            tauri::async_runtime::block_on(engine.shutdown());
             if let Some(lock_state) = app_handle.try_state::<single_instance::InstanceLockState>() {
                 lock_state.release();
             }
@@ -278,7 +265,7 @@ pub fn run() {
             ..
         } => {
             if !has_visible_windows {
-                tray::show_main_window(app_handle);
+                main_window::show(app_handle);
             }
         }
         _ => {}

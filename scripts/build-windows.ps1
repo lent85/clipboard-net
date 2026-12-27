@@ -61,7 +61,7 @@ Options:
                            (defaults: msi,nsis for x64; nsis for arm64)
   -IncludeHub              Also build standalone clipnet-hub binary
   -InstallDeps             Force npm ci / npm install before building
-  -SkipTests               Skip cargo test --workspace
+  -SkipTests               Skip tests for the Tauri release and shared Rust crates
   -SkipChecksums           Skip generating SHA256SUMS.txt
   -Version <X.Y.Z>         Override version via CLIPNET_VERSION_OVERRIDE
   -OutputDir <path>        Directory to stage built installers
@@ -218,7 +218,7 @@ try {
             Write-Host "  $NpmCmd"
         }
         if ($CanRunTests) {
-            Write-Host "  cargo test --workspace --locked --target $TargetTriple"
+            Write-Host "  cargo test --workspace --exclude clipnet-slint --locked --target $TargetTriple"
         } elseif (-not $SkipTests) {
             Write-Host "  (skip tests: cross-compiling $ResolvedArch on $HostArch host)"
         }
@@ -252,7 +252,7 @@ try {
 
     if ($CanRunTests) {
         Invoke-Step "Running Rust workspace tests ($TargetTriple)" {
-            & cargo test --workspace --locked --target $TargetTriple
+            & cargo test --workspace --exclude clipnet-slint --locked --target $TargetTriple
             Assert-LastExitCode "cargo test"
         }
     } elseif (-not $SkipTests) {

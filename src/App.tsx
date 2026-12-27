@@ -82,25 +82,34 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    refreshAll().catch((e) => pushToast("error", "Init Failed", String(e)));
-
     const unlistenFns: (() => void)[] = [];
     let cancelled = false;
+    let outboundEvents = 0;
+    const track = async (registration: Promise<() => void>) => {
+      const unlisten = await registration;
+      if (cancelled) unlisten();
+      else unlistenFns.push(unlisten);
+    };
+    const openPairRequests = async () => {
+      if (cancelled) return;
+      const requested = await api.takeOpenPairRequests();
+      if (requested && !cancelled) setPairsMenuOpen(true);
+    };
 
     const attach = async () => {
-      const u1 = await listen<TelemetrySnapshot>("clipnet://snapshot", (e) => {
+      await track(listen<TelemetrySnapshot>("clipnet://snapshot", (e) => {
         if (!cancelled) setSnapshot(e.payload);
-      });
-      const u2 = await listen<HistoryEntry[]>("clipnet://history", (e) => {
+      }));
+      await track(listen<HistoryEntry[]>("clipnet://history", (e) => {
         if (!cancelled) setHistory(e.payload);
-      });
-      const u3 = await listen<TransferInfo[]>("clipnet://transfers", (e) => {
+      }));
+      await track(listen<TransferInfo[]>("clipnet://transfers", (e) => {
         if (!cancelled) setTransfers(e.payload);
-      });
-      const u4 = await listen<IncomingPairUi[]>("clipnet://pairing", (e) => {
+      }));
+      await track(listen<IncomingPairUi[]>("clipnet://pairing", (e) => {
         if (!cancelled) setIncomingPairs(e.payload);
-      });
-      const u5 = await listen<{
+      }));
+      await track(listen<{
         level: string;
         title: string;
         message: string;
@@ -116,9 +125,10 @@ export function App() {
             pushToast(e.payload.level, e.payload.title, e.payload.message);
           }
         }
-      });
-      const u7 = await listen<OutboundPairInfo>("clipnet://outbound-pair", (e) => {
+      }));
+      await track(listen<OutboundPairInfo>("clipnet://outbound-pair", (e) => {
         if (cancelled) return;
+        outboundEvents++;
         const info = e.payload;
         if (info.state === "completed") {
           setOutboundPair(null);
@@ -133,11 +143,13 @@ export function App() {
         } else {
           setOutboundPair(info);
         }
-      });
-      const u8 = await listen("clipnet://open-pair-requests", () => {
-        if (!cancelled) setPairsMenuOpen(true);
-      });
-      const u6 = await getCurrentWebview().onDragDropEvent(async (event) => {
+      }));
+      await track(listen("clipnet://open-pair-requests", () => {
+        openPairRequests().catch((error) => {
+          if (!cancelled) pushToast("error", "Pair Requests", String(error));
+        });
+      }));
+      await track(getCurrentWebview().onDragDropEvent(async (event) => {
         if (cancelled) return;
         if (event.payload.type === "over" || event.payload.type === "enter") {
           setDraggingFiles(true);
@@ -159,11 +171,22 @@ export function App() {
             }
           }
         }
+      }));
+      if (cancelled) return;
+
+      const before = outboundEvents;
+      const restorePairing = api.getOutboundPair().then((info) => {
+        if (!cancelled && before === outboundEvents && info && info.expires_at_ms > Date.now()) {
+          setOutboundPair(info);
+          setTab("devices");
+        }
       });
-      unlistenFns.push(u1, u2, u3, u4, u5, u6, u7, u8);
+      await Promise.all([refreshAll(), openPairRequests(), restorePairing]);
     };
 
-    attach();
+    attach().catch((error) => {
+      if (!cancelled) pushToast("error", "Init Failed", String(error));
+    });
     return () => {
       cancelled = true;
       unlistenFns.forEach((fn) => fn());

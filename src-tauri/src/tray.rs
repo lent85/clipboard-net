@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::AppHandle;
 
 pub struct TrayController {
     last_status: Mutex<Option<OverallStatus>>,
@@ -89,17 +89,14 @@ pub fn init_tray(app: &AppHandle, engine: Arc<SyncEngine>) -> tauri::Result<()> 
                 ..
             } = event
             {
-                show_main_window(tray.app_handle());
+                crate::main_window::show(tray.app_handle());
             }
         })
         .on_menu_event(move |app, event| {
             let eng = eng_menu.clone();
             match event.id().as_ref() {
-                "open_ui" => show_main_window(app),
-                "open_pairs" => {
-                    show_main_window(app);
-                    let _ = app.emit("clipnet://open-pair-requests", ());
-                }
+                "open_ui" => crate::main_window::show(app),
+                "open_pairs" => crate::main_window::show_pair_requests(app),
                 "toggle_pause" => {
                     tauri::async_runtime::spawn(async move {
                         let cfg = eng.get_config().await;
@@ -126,27 +123,13 @@ pub fn init_tray(app: &AppHandle, engine: Arc<SyncEngine>) -> tauri::Result<()> 
                         let _ = eng.set_sync_direction(SyncDirection::ReceiveOnly).await;
                     });
                 }
-                "quit_app" => {
-                    let app_h = app.clone();
-                    tauri::async_runtime::spawn(async move {
-                        eng.shutdown().await;
-                        app_h.exit(0);
-                    });
-                }
+                "quit_app" => app.exit(0),
                 _ => {}
             }
         })
         .build(app)?;
 
     Ok(())
-}
-
-pub fn show_main_window(app: &AppHandle) {
-    if let Some(win) = app.get_webview_window("main") {
-        let _ = win.show();
-        let _ = win.unminimize();
-        let _ = win.set_focus();
-    }
 }
 
 fn build_tooltip(snap: &TelemetrySnapshot) -> String {

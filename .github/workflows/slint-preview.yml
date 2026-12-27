@@ -1,0 +1,81 @@
+name: ClipboardNet Slint
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Installer version (X.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_TARGET_DIR: target/slint-build
+      SLINT_TARGET: ${{ matrix.target }}
+      SLINT_VERSION_INPUT: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve installer version
+        id: version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            version="${GITHUB_REF#refs/tags/v}"
+          else
+            version="$SLINT_VERSION_INPUT"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected an installer version in X.Y.Z format" >&2
+            exit 1
+          fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libwayland-dev libx11-dev libxcb1-dev libxkbcommon-dev patchelf
+      - name: Set up Rust and packager
+        shell: bash
+        run: |
+          rustup target add "$SLINT_TARGET"
+          cargo install --locked cargo-packager --version 0.11.8
+      - name: Test on native runners
+        if: matrix.target != 'x86_64-apple-darwin'
+        shell: bash
+        run: cargo test --release --locked -p clipnet-slint --target "$SLINT_TARGET"
+      - name: Build and package
+        shell: pwsh
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+          SLINT_VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          ./scripts/package-slint.ps1 -Target $env:SLINT_TARGET -Version $env:SLINT_VERSION
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipnet-slint-${{ matrix.target }}
+          path: target/slint-packages/standalone/${{ matrix.target }}/${{ steps.version.outputs.value }}/installers/
+          if-no-files-found: error

@@ -213,6 +213,15 @@ pub fn generate_nonce_hex() -> String {
     hex::encode(buf)
 }
 
+pub fn format_cert_sha256_colon(der: &[u8]) -> String {
+    let hex = compute_sha256_hex(der).to_ascii_uppercase();
+    hex.as_bytes()
+        .chunks(4)
+        .map(|c| std::str::from_utf8(c).unwrap_or(""))
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 pub fn compute_sha256_hex(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
     hasher.update(bytes);

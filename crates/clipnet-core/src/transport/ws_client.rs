@@ -1,4 +1,5 @@
 use crate::crypto::compute_sha256_hex;
+pub use crate::crypto::format_cert_sha256_colon;
 use futures_util::{SinkExt, StreamExt};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -19,15 +20,6 @@ pub fn normalize_fingerprint(fp: &str) -> String {
         .filter(|c| c.is_ascii_hexdigit())
         .map(|c| c.to_ascii_uppercase())
         .collect()
-}
-
-pub fn format_cert_sha256_colon(der: &[u8]) -> String {
-    let hex = compute_sha256_hex(der).to_ascii_uppercase();
-    hex.as_bytes()
-        .chunks(4)
-        .map(|c| std::str::from_utf8(c).unwrap_or(""))
-        .collect::<Vec<_>>()
-        .join(":")
 }
 
 #[derive(Debug)]

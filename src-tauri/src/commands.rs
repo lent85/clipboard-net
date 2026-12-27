@@ -10,7 +10,7 @@ use clipnet_core::transport::p2p_server::{IncomingPairUi, PairResponseAction};
 use clipnet_core::transport::{ConnectionTestResult, OutboundPairInfo};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, State};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_opener::OpenerExt;
@@ -18,6 +18,17 @@ use uuid::Uuid;
 
 pub struct AppState {
     pub engine: Arc<SyncEngine>,
+    pub outbound_pair: Mutex<Option<OutboundPairInfo>>,
+}
+
+#[tauri::command]
+pub fn take_open_pair_requests(app: AppHandle) -> bool {
+    crate::main_window::take_pair_request_open(&app)
+}
+
+#[tauri::command]
+pub fn get_outbound_pair(state: State<'_, AppState>) -> Option<OutboundPairInfo> {
+    state.outbound_pair.lock().unwrap().clone()
 }
 
 #[tauri::command]

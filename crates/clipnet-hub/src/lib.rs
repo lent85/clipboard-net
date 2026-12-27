@@ -3,9 +3,8 @@ use axum::extract::{Path, State};
 use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
-use clipnet_core::crypto::compute_auth_proof;
+use clipnet_core::crypto::{compute_auth_proof, format_cert_sha256_colon};
 use clipnet_core::protocol::{PeerInfo, WireFrame};
-use clipnet_core::transport::ws_client::format_cert_sha256_colon;
 use futures_util::{SinkExt, StreamExt};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder as AutoServerBuilder;
@@ -488,3 +487,5 @@ fn load_or_create_tls_config(cert_dir: &FsPath) -> Result<(ServerConfig, String)
 
     Ok((server_cfg, fingerprint))
 }
+#[cfg(feature = "embedded")]
+pub mod embedded;

@@ -268,6 +268,16 @@ impl HistoryStore {
         self.entries.lock().await.clone()
     }
 
+    pub async fn inline_text(&self, id: Uuid) -> Option<String> {
+        self.entries
+            .lock()
+            .await
+            .iter()
+            .find(|entry| entry.id == id)?
+            .full_text
+            .clone()
+    }
+
     pub async fn get_payload(&self, id: Uuid) -> Result<ClipboardPayload, String> {
         let list = self.entries.lock().await;
         let entry = list

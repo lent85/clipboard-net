@@ -139,6 +139,27 @@ export function SettingsView({
           ))}
         </div>
 
+        <label className="mt-2 flex items-start gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={draft.ui.release_webview_on_close}
+            disabled={!draft.ui.minimize_to_tray}
+            onChange={(e) =>
+              commit({
+                ...draft,
+                ui: { ...draft.ui, release_webview_on_close: e.target.checked },
+              })
+            }
+            className="mt-0.5 h-4 w-4 accent-cyan-500"
+          />
+          <span className="text-slate-700 dark:text-slate-200">
+            Release interface memory when closing to tray
+            <span className="mt-0.5 block text-slate-500 dark:text-slate-400">
+              Sync stays active. Reopening reloads the interface and discards unsaved form edits.
+            </span>
+          </span>
+        </label>
+
         <div className="mt-3 flex justify-end">
           <button
             type="button"

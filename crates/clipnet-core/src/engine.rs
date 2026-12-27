@@ -1119,6 +1119,10 @@ impl SyncEngine {
         self.history.list().await
     }
 
+    pub async fn get_history_inline_text(&self, id: Uuid) -> Option<String> {
+        self.history.inline_text(id).await
+    }
+
     pub async fn inject_local_clipboard(&self, payload: ClipboardPayload) {
         let content_hash = payload.content_hash();
         let byte_len = payload.byte_len();
@@ -1132,6 +1136,14 @@ impl SyncEngine {
 
     pub async fn copy_history_item(&self, id: Uuid) -> Result<(), String> {
         let payload = self.history.get_payload(id).await?;
+        self.copy_to_clipboard(payload).await
+    }
+
+    pub async fn copy_text_to_clipboard(&self, text: String) -> Result<(), String> {
+        self.copy_to_clipboard(ClipboardPayload::Text(text)).await
+    }
+
+    async fn copy_to_clipboard(&self, payload: ClipboardPayload) -> Result<(), String> {
         let hash = payload.content_hash();
         self.anti_echo.lock().await.record(hash);
         if let Some(cb) = &self.clipboard {

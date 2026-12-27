@@ -1,0 +1,463 @@
+import { Button, CheckBox, ComboBox, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
+
+export struct ClipRow { id: string, kind: string, preview: string, origin: string }
+export struct StatusRow { id: string, title: string, detail: string, state: string, progress: float, has-folder: bool }
+export struct FormField { key: string, label: string, value: string, widget: int, options: [string] }
+
+global Colors {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark ||
+        (Palette.color-scheme == ColorScheme.unknown && Palette.background == #1c1c1c);
+    out property <color> background: dark ? #020617 : #f1f5f9;
+    out property <color> panel: dark ? #0f172a : #ffffff;
+    out property <color> raised: dark ? #17243a : #e8eef6;
+    out property <color> border: dark ? #2a3952 : #cbd5e1;
+    out property <color> text: dark ? #f1f5f9 : #0f172a;
+    out property <color> muted: dark ? #b5c3d6 : #475569;
+    out property <color> accent: dark ? #67e8f9 : #0e7490;
+}
+
+component Heading inherits Text {
+    color: Colors.text;
+    font-size: 23px;
+    font-weight: 700;
+    vertical-alignment: center;
+}
+
+component Caption inherits Text {
+    color: Colors.muted;
+    wrap: word-wrap;
+    font-size: 13px;
+    vertical-alignment: center;
+}
+
+component Panel inherits Rectangle {
+    background: Colors.panel;
+    border-color: Colors.border;
+    border-width: 1px;
+    border-radius: 8px;
+    clip: true;
+}
+
+component RowList inherits Panel {
+    in property <[StatusRow]> rows;
+    in property <string> selected-id;
+    in property <string> empty-text;
+    callback chose(string);
+    ListView {
+        for row in root.rows : Rectangle {
+            height: 65px;
+            Button {
+                x: 8px;
+                y: 6px;
+                width: parent.width - 16px;
+                height: 53px;
+                text: row.title + (row.state == "" ? "" : "  ·  " + row.state) + (row.detail == "" ? "" : "\n" + row.detail);
+                checkable: true;
+                checked: row.id == root.selected-id;
+                clicked => { root.chose(row.id); }
+            }
+        }
+    }
+    if root.rows.length == 0 : Caption {
+        x: 12px;
+        width: parent.width - 24px;
+        y: 8px;
+        height: 42px;
+        text: root.empty-text;
+    }
+}
+
+export component HistoryWindow inherits Window {
+    in property <string> app-name;
+    title: root.app-name;
+    icon: @image-url("../icons/32x32.png");
+    preferred-width: 1080px;
+    preferred-height: 720px;
+    min-width: 820px;
+    min-height: 560px;
+    background: Colors.background;
+    default-font-size: 14px;
+
+    in-out property <int> tab: 0;
+    in-out property <string> query;
+    in-out property <int> filter;
+    in-out property <string> device-id;
+    in-out property <string> profile-id;
+    in-out property <string> pair-id;
+    in-out property <string> transfer-id;
+    in-out property <string> pair-address;
+    in-out property <string> pair-pin;
+    in-out property <bool> clear-peers;
+    in-out property <bool> dragging;
+    in property <string> device-kind;
+    in property <string> profile-state;
+    in property <string> pair-state;
+    in property <string> pair-detail;
+    in property <string> outbound-id;
+    in property <string> outbound-message;
+    in property <bool> outbound-pin;
+    in property <StatusRow> active-transfer;
+    in property <[StatusRow]> devices;
+    in property <[StatusRow]> pairs;
+    in property <[StatusRow]> profiles;
+    in property <[StatusRow]> transfers;
+    in property <[ClipRow]> rows;
+    in property <ClipRow> selected;
+    in property <image> thumbnail;
+    in property <string> status;
+    in property <string> machine;
+    in property <string> local-name;
+    in property <string> network;
+    in property <string> hub;
+    in property <bool> hub-running;
+    in property <string> diagnostics;
+    in property <[string]> logs;
+    in property <int> direction;
+    in property <string> feedback;
+    in property <bool> demo;
+    in property <bool> busy;
+    in property <string> dialog-title;
+    in property <string> dialog-submit;
+    in property <string> dialog-note;
+    in property <[FormField]> fields;
+    in property <image> dialog-image;
+    in property <bool> can-test;
+    in property <bool> can-pin;
+    in property <string> dialog-aux;
+    callback searched(string);
+    callback selected-row(string);
+    callback act(string, string);
+    callback field-edited(string, string);
+    public function apply-theme(mode: int) {
+        Palette.color-scheme = mode == 0 ? ColorScheme.dark : mode == 1 ? ColorScheme.light : ColorScheme.unknown;
+    }
+
+    HorizontalLayout {
+        Rectangle {
+            width: 190px;
+            background: Colors.panel;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                Heading { text: "ClipboardNet"; height: 42px; }
+                Caption { text: "Slint"; }
+                for name[index] in ["Clipboard", "Devices", "Connections", "Settings"] : Button {
+                    text: name;
+                    checkable: true;
+                    checked: root.tab == index;
+                    height: 38px;
+                    clicked => { root.tab = index; root.act("tab", "\{index}"); }
+                }
+                Rectangle { vertical-stretch: 1; }
+                Caption { text: root.machine; }
+                ComboBox {
+                    model: ["Bidirectional", "Send only", "Receive only", "Paused"];
+                    current-index: root.direction;
+                    enabled: !root.demo && !root.busy;
+                    selected => { root.act("direction", "\{self.current-index}"); }
+                    accessible-label: "Sync direction";
+                }
+                Button {
+                    text: root.direction == 3 ? "Resume sync" : "Pause sync";
+                    enabled: !root.demo && !root.busy;
+                    clicked => { root.act("direction", root.direction == 3 ? "0" : "3"); }
+                }
+            }
+        }
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            Panel {
+                height: 39px;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text { text: root.status; color: Colors.accent; vertical-alignment: center; font-weight: 700; }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.pairs.length > 0 : Button {
+                        text: "Pair requests (\{root.pairs.length})";
+                        clicked => { root.tab = 1; root.act("tab", "1"); }
+                    }
+                }
+            }
+            if root.tab == 0 : VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Heading { text: "Clipboard"; horizontal-stretch: 1; }
+                    Button { text: "Send files"; enabled: !root.demo && !root.busy; clicked => { root.act("pick-files", ""); } }
+                    Button { text: "Clear unpinned"; enabled: !root.demo && !root.busy; clicked => { root.act("clear", root.clear-peers ? "true" : "false"); } }
+                }
+                ComboBox {
+                    model: ["All items", "Text", "HTML", "Image", "Files", "Pinned"];
+                    current-index: root.filter;
+                    selected => { root.filter = self.current-index; root.searched(root.query); }
+                    accessible-label: "Filter history";
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    LineEdit {
+                        text <=> root.query;
+                        placeholder-text: "Search clipboard history";
+                        edited(value) => { history.viewport-y = 0px; root.searched(value); }
+                        accessible-label: "Search clipboard history";
+                    }
+                    CheckBox { text: "Clear peers too"; checked <=> root.clear-peers; }
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Panel {
+                        horizontal-stretch: 2;
+                        history := ListView {
+                            for row in root.rows : Rectangle {
+                                height: 46px;
+                                Button {
+                                    x: 6px;
+                                    y: 3px;
+                                    width: parent.width - 12px;
+                                    height: 40px;
+                                    text: row.kind + "  ·  " + row.preview;
+                                    checkable: true;
+                                    checked: row.id == root.selected.id;
+                                    clicked => { root.selected-row(row.id); }
+                                }
+                            }
+                        }
+                        if root.rows.length == 0 : Caption { x: 12px; y: 10px; text: "No clipboard items match"; }
+                    }
+                    Panel {
+                        horizontal-stretch: 1;
+                        min-width: 245px;
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 7px;
+                            Heading { text: root.selected.id == "" ? "Item preview" : root.selected.kind; font-size: 16px; }
+                            Caption { text: root.selected.origin; }
+                            ScrollView {
+                                viewport-width: self.visible-width;
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    if root.thumbnail.width > 0 : Image {
+                                        source: root.thumbnail;
+                                        height: 135px;
+                                        image-fit: contain;
+                                        accessible-label: "Clipboard image preview";
+                                    }
+                                    Text { text: root.selected.preview; color: Colors.text; wrap: word-wrap; }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button { text: "Copy"; enabled: root.selected.id != "" && !root.demo && !root.busy; clicked => { root.act("copy", root.selected.id); } }
+                                Button { text: "Resend"; enabled: root.selected.id != "" && !root.demo && !root.busy; clicked => { root.act("resend", root.selected.id); } }
+                                Button { text: "Pin / unpin"; enabled: root.selected.id != "" && !root.demo && !root.busy; clicked => { root.act("pin", root.selected.id); } }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                Button { text: "Delete"; enabled: root.selected.id != "" && !root.demo && !root.busy; clicked => { root.act("delete", root.selected.id); } }
+                                Button { text: "Open folder"; enabled: root.selected.kind == "Files" && !root.demo; clicked => { root.act("history-folder", root.selected.id); } }
+                            }
+                        }
+                    }
+                }
+                if root.transfers.length > 0 : VerticalLayout {
+                    spacing: 4px;
+                    RowList {
+                        rows: root.transfers;
+                        selected-id: root.transfer-id;
+                        height: 66px;
+                        chose(id) => { root.transfer-id = id; root.act("select-transfer", id); }
+                    }
+                    Caption { text: root.active-transfer.detail; }
+                    if root.active-transfer.id != "" : Rectangle {
+                        height: 4px;
+                        background: Colors.raised;
+                        Rectangle { width: parent.width * root.active-transfer.progress; background: Colors.accent; }
+                    }
+                    HorizontalLayout {
+                        spacing: 5px;
+                        if root.active-transfer.state == "Pending approval" : Button { text: "Approve"; enabled: !root.busy; clicked => { root.act("approve", root.transfer-id); } }
+                        if root.active-transfer.state == "Pending approval" : Button { text: "Reject"; enabled: !root.busy; clicked => { root.act("reject-transfer", root.transfer-id); } }
+                        if root.active-transfer.state == "Sending" || root.active-transfer.state == "Receiving" || root.active-transfer.state == "Waiting for peer" : Button { text: "Cancel"; enabled: !root.busy; clicked => { root.act("cancel-transfer", root.transfer-id); } }
+                        if root.active-transfer.has-folder : Button { text: "Open received folder"; clicked => { root.act("transfer-folder", root.transfer-id); } }
+                    }
+                }
+            }
+            if root.tab == 1 : VerticalLayout {
+                spacing: 8px;
+                Heading { text: "Devices"; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    LineEdit { text <=> root.pair-address; placeholder-text: "Device IP or host:port"; accessible-label: "Pairing address"; accepted => { root.act("pair", root.pair-address); } }
+                    Button { text: "Pair"; enabled: !root.demo && !root.busy; clicked => { root.act("pair", root.pair-address); } }
+                    Button { text: "Ping peers"; enabled: !root.demo && !root.busy; clicked => { root.act("ping", ""); } }
+                }
+                if root.outbound-message != "" : Caption { text: root.outbound-message; }
+                if root.outbound-id != "" : HorizontalLayout {
+                    spacing: 6px;
+                    if root.outbound-pin : LineEdit { text <=> root.pair-pin; placeholder-text: "Pairing PIN"; accessible-label: "Pairing PIN"; accepted => { root.act("submit-pin", root.pair-pin); } }
+                    if root.outbound-pin : Button { text: "Verify PIN"; enabled: !root.busy; clicked => { root.act("submit-pin", root.pair-pin); } }
+                    Button { text: "Cancel pairing"; enabled: !root.busy; clicked => { root.act("cancel-pair", root.outbound-id); } }
+                }
+                RowList { rows: root.devices; selected-id: root.device-id; empty-text: "No devices found"; chose(id) => { root.device-id = id; root.act("select-device", id); } }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button { text: "Pair selected"; enabled: root.device-kind == "discovered" && !root.busy; clicked => { root.act("pair-device", root.device-id); } }
+                    Button { text: "Reconnect"; enabled: root.device-kind == "trusted" && !root.busy; clicked => { root.act("reconnect", root.device-id); } }
+                    Button { text: "Sync settings"; enabled: root.device-kind == "trusted" && !root.busy; clicked => { root.act("peer-settings", root.device-id); } }
+                    Button { text: "Remove trust"; enabled: root.device-kind == "trusted" && !root.busy; clicked => { root.act("revoke", root.device-id); } }
+                }
+                if root.pairs.length > 0 : VerticalLayout {
+                    spacing: 4px;
+                    RowList {
+                        rows: root.pairs;
+                        selected-id: root.pair-id;
+                        height: 66px;
+                        chose(id) => { root.pair-id = id; root.act("select-pair", id); }
+                    }
+                    Caption { text: root.pair-detail; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        if root.pair-state == "Awaiting approval" : Button { text: "Require PIN"; enabled: !root.busy; clicked => { root.act("require-pin", root.pair-id); } }
+                        if root.pair-id != "" : Button { text: "Reject request"; enabled: !root.busy; clicked => { root.act("reject-pair", root.pair-id); } }
+                    }
+                }
+            }
+            if root.tab == 2 : VerticalLayout {
+                spacing: 8px;
+                Heading { text: "Connections"; }
+                Caption { text: root.network; }
+                Caption { text: root.hub; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button { text: "LAN settings"; enabled: !root.demo && !root.busy; clicked => { root.act("lan", ""); } }
+                    Button { text: "Copy local IP"; enabled: !root.demo && !root.busy; clicked => { root.act("local-ip", ""); } }
+                    Button { text: "Embedded hub"; enabled: !root.demo && !root.busy; clicked => { root.act("hub", ""); } }
+                    Button { text: "Share hub QR / URI"; enabled: root.hub-running && !root.busy; clicked => { root.act("share", ""); } }
+                    Button { text: "Import invite"; enabled: !root.demo && !root.busy; clicked => { root.act("import", ""); } }
+                }
+                RowList { rows: root.profiles; selected-id: root.profile-id; empty-text: "No custom connection profiles"; chose(id) => { root.profile-id = id; root.act("select-profile", id); } }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button { text: "Add connection"; enabled: !root.demo && !root.busy; clicked => { root.act("add-profile", ""); } }
+                    Button { text: "Edit"; enabled: root.profile-id != "" && !root.busy; clicked => { root.act("edit-profile", root.profile-id); } }
+                    Button { text: root.profile-state == "enabled" ? "Disable" : "Enable"; enabled: root.profile-id != "" && !root.busy; clicked => { root.act("toggle-profile", root.profile-id); } }
+                    Button { text: "Delete"; enabled: root.profile-id != "" && !root.busy; clicked => { root.act("delete-profile", root.profile-id); } }
+                }
+            }
+            if root.tab == 3 : VerticalLayout {
+                spacing: 8px;
+                Heading { text: "Settings"; }
+                for label[index] in ["Appearance and startup", "Clipboard formats and limits", "Privacy filters", "Device identity"] : Panel {
+                    height: 48px;
+                    HorizontalLayout {
+                        padding: 8px;
+                        Text { text: label; color: Colors.text; vertical-alignment: center; horizontal-stretch: 1; }
+                        Button { text: "Edit"; enabled: !root.demo && !root.busy; clicked => { root.act("settings", "\{index}"); } }
+                    }
+                }
+                Caption { text: root.local-name; }
+                Caption { text: root.diagnostics; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Button { text: "Copy diagnostics"; enabled: !root.demo && !root.busy; clicked => { root.act("diagnostics", ""); } }
+                    Button { text: "Reset identity…"; enabled: !root.demo && !root.busy; clicked => { root.act("reset", ""); } }
+                }
+                Panel {
+                    ListView {
+                        for entry in root.logs : Rectangle {
+                            height: 45px;
+                            Caption { x: 8px; width: parent.width - 16px; height: parent.height; text: entry; }
+                        }
+                    }
+                }
+            }
+            Caption { text: root.feedback; min-height: 19px; }
+        }
+    }
+
+    if root.dragging : Rectangle {
+        background: #020617cc;
+        Heading { text: "Drop files to send"; horizontal-alignment: center; }
+    }
+
+    if root.dialog-title != "" : Rectangle {
+        background: #020617cc;
+        TouchArea {}
+        Panel {
+            width: min(parent.width - 48px, 610px);
+            height: min(parent.height - 48px, max(200px, 155px + root.fields.length * 39px + (root.dialog-image.width > 0 ? 225px : 0px)));
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Heading { text: root.dialog-title; }
+                ScrollView {
+                    viewport-width: self.visible-width;
+                    VerticalLayout {
+                        spacing: 7px;
+                        if root.dialog-image.width > 0 : Image {
+                            source: root.dialog-image;
+                            height: 220px;
+                            image-fit: contain;
+                            accessible-label: "Connection QR code";
+                        }
+                        for field in root.fields : HorizontalLayout {
+                            spacing: 8px;
+                            Caption { text: field.label; width: 155px; }
+                            if field.widget == 0 || field.widget == 3 || field.widget == 6 : LineEdit {
+                                text: field.value;
+                                input-type: field.widget == 3 ? InputType.password : InputType.text;
+                                read-only: field.widget == 6;
+                                enabled: !root.busy;
+                                accessible-label: field.label;
+                                edited(value) => { root.field-edited(field.key, value); }
+                            }
+                            if field.widget == 1 : CheckBox {
+                                checked: field.value == "true";
+                                enabled: !root.busy;
+                                accessible-label: field.label;
+                                toggled => { root.field-edited(field.key, self.checked ? "true" : "false"); }
+                            }
+                            if field.widget == 2 : ComboBox {
+                                model: field.options;
+                                current-value: field.value;
+                                enabled: !root.busy;
+                                accessible-label: field.label;
+                                selected(value) => { root.field-edited(field.key, value); }
+                            }
+                            if field.widget == 4 : TextEdit {
+                                text: field.value;
+                                min-height: 84px;
+                                enabled: !root.busy;
+                                accessible-label: field.label;
+                                edited => { root.field-edited(field.key, self.text); }
+                            }
+                            if field.widget == 5 : HorizontalLayout {
+                                spacing: 4px;
+                                LineEdit {
+                                    text: field.value;
+                                    enabled: !root.busy;
+                                    accessible-label: field.label;
+                                    edited(value) => { root.field-edited(field.key, value); }
+                                }
+                                Button { text: "Browse…"; enabled: !root.busy; clicked => { root.act("browse", field.key); } }
+                            }
+                        }
+                    }
+                }
+                if root.dialog-note != "" : Caption { text: root.dialog-note; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    if root.can-test : Button { text: "Test connection"; enabled: !root.busy; clicked => { root.act("test-profile", ""); } }
+                    if root.can-pin : Button { text: "Use detected fingerprint"; enabled: !root.busy; clicked => { root.act("pin-cert", ""); } }
+                    if root.dialog-aux != "" : Button { text: root.dialog-aux; enabled: !root.busy; clicked => { root.act("dialog-aux", ""); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Button { text: "Close"; enabled: !root.busy; clicked => { root.act("close-dialog", ""); } }
+                    if root.dialog-submit != "" : Button { text: root.dialog-submit; enabled: !root.busy; clicked => { root.act("submit", ""); } }
+                }
+            }
+        }
+    }
+}

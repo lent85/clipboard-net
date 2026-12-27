@@ -149,6 +149,7 @@ export function resolveBuildVersion({ env = process.env, cwd = process.cwd() } =
 function runCli(argv) {
   let writeConfigPath = null;
   let writeGithubEnv = false;
+  let prebuiltUi = false;
   let asJson = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -160,6 +161,8 @@ function runCli(argv) {
       }
       writeConfigPath = next;
       i += 1;
+    } else if (arg === "--prebuilt-ui") {
+      prebuiltUi = true;
     } else if (arg === "--github-env") {
       writeGithubEnv = true;
     } else if (arg === "--json") {
@@ -173,10 +176,15 @@ function runCli(argv) {
 
   if (writeConfigPath) {
     const absPath = path.resolve(process.cwd(), writeConfigPath);
+    const config = { version: info.version };
+    if (prebuiltUi) {
+      fs.accessSync(path.resolve("dist/index.html"));
+      config.build = { beforeBuildCommand: null };
+    }
     fs.mkdirSync(path.dirname(absPath), { recursive: true });
     fs.writeFileSync(
       absPath,
-      `${JSON.stringify({ version: info.version }, null, 2)}\n`,
+      `${JSON.stringify(config, null, 2)}\n`,
       "utf8"
     );
   }

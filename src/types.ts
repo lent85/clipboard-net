@@ -121,6 +121,7 @@ export interface PrivacyConfig {
 export interface UiConfig {
   theme: ThemeMode;
   minimize_to_tray: boolean;
+  release_webview_on_close: boolean;
   start_minimized: boolean;
   notifications_enabled: boolean;
   autostart: boolean;

@@ -6,27 +6,33 @@ rust-version.workspace = true
 license.workspace = true
 description = "Standalone self-hosted Hub and zero-knowledge WAN Relay server for ClipboardNet"
 
+[features]
+default = ["cli"]
+cli = ["dep:clap", "dep:tracing-subscriber", "tokio/rt-multi-thread", "tokio/signal"]
+embedded = ["clipnet-core/client", "dep:async-trait"]
+
+[[bin]]
+name = "clipnet-hub"
+required-features = ["cli"]
+
 [dependencies]
-clipnet-core = { path = "../clipnet-core" }
-tokio = { workspace = true }
+clipnet-core = { path = "../clipnet-core", default-features = false }
+tokio = { workspace = true, features = ["macros", "net", "rt", "sync", "time"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 uuid = { workspace = true }
-chrono = { workspace = true }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
+tracing-subscriber = { workspace = true, optional = true }
 axum = { workspace = true }
 futures-util = { workspace = true }
 rustls = { workspace = true }
 tokio-rustls = { workspace = true }
-rustls-pki-types = { workspace = true }
 rcgen = { workspace = true }
-hyper = { workspace = true }
 hyper-util = { workspace = true }
-tower = { workspace = true }
-clap = { workspace = true }
-sha2 = { workspace = true }
-hex = { workspace = true }
+clap = { workspace = true, optional = true }
+async-trait = { workspace = true, optional = true }
 
 [dev-dependencies]
+clipnet-core = { path = "../clipnet-core", features = ["client"] }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 image = { workspace = true }

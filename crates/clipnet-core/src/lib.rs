@@ -1,9 +1,16 @@
+#[cfg(feature = "client")]
 pub mod clipboard;
+#[cfg(feature = "client")]
 pub mod config;
 pub mod crypto;
+#[cfg(feature = "client")]
 pub mod discovery;
+#[cfg(feature = "client")]
 pub mod engine;
+#[cfg(feature = "client")]
 pub mod history;
 pub mod protocol;
+#[cfg(feature = "client")]
 pub mod transfer;
+#[cfg(feature = "client")]
 pub mod transport;

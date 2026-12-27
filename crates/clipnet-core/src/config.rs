@@ -186,6 +186,8 @@ impl Default for PrivacyConfig {
 pub struct UiConfig {
     pub theme: ThemeMode,
     pub minimize_to_tray: bool,
+    #[serde(default = "release_webview_by_default")]
+    pub release_webview_on_close: bool,
     pub start_minimized: bool,
     pub notifications_enabled: bool,
     pub autostart: bool,
@@ -198,6 +200,7 @@ impl Default for UiConfig {
         Self {
             theme: ThemeMode::Dark,
             minimize_to_tray: true,
+            release_webview_on_close: release_webview_by_default(),
             start_minimized: false,
             notifications_enabled: true,
             autostart: false,
@@ -205,6 +208,10 @@ impl Default for UiConfig {
             download_dir: default_download_dir().to_string_lossy().to_string(),
         }
     }
+}
+
+fn release_webview_by_default() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -319,6 +326,21 @@ impl AppConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn older_configs_release_the_webview_by_default_and_can_opt_out() {
+        let mut value = serde_json::to_value(UiConfig::default()).unwrap();
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("release_webview_on_close");
+        let older: UiConfig = serde_json::from_value(value.clone()).unwrap();
+        assert!(older.release_webview_on_close);
+
+        value["release_webview_on_close"] = false.into();
+        let opted_out: UiConfig = serde_json::from_value(value).unwrap();
+        assert!(!opted_out.release_webview_on_close);
+    }
 
     #[test]
     fn config_roundtrip_persists_cleanly() {

@@ -5,9 +5,12 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates/clipnet-core ./crates/clipnet-core
 COPY crates/clipnet-hub ./crates/clipnet-hub
 
-# Exclude desktop Tauri crate during standalone headless hub container build
-RUN sed -i 's/, *"src-tauri"//g' Cargo.toml && \
-    cargo build --release -p clipnet-hub
+# Exclude desktop crates during the standalone headless hub build.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/app/target \
+    sed -i -e 's/, *"src-tauri"//g' -e 's/, *"crates\/clipnet-slint"//g' Cargo.toml && \
+    cargo build --release -p clipnet-hub && \
+    cp target/release/clipnet-hub /app/clipnet-hub
 
 FROM debian:bookworm-slim AS runtime
 
@@ -23,7 +26,7 @@ RUN apt-get update && \
     mkdir -p /certs && \
     chown -R clipnet:clipnet /certs
 
-COPY --from=builder /app/target/release/clipnet-hub /usr/local/bin/clipnet-hub
+COPY --from=builder /app/clipnet-hub /usr/local/bin/clipnet-hub
 
 USER clipnet
 VOLUME ["/certs"]

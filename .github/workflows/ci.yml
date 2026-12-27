@@ -28,10 +28,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: TypeScript check
-        run: npm run typecheck
-
-      - name: Build Vite bundle
+      - name: Check TypeScript and build Vite bundle
         run: npm run build
 
   rust-fmt:
@@ -78,6 +75,9 @@ jobs:
         run: |
           mkdir -p dist
           printf '<!doctype html><html><body></body></html>\n' > dist/index.html
+
+      - name: Check standalone Hub without desktop features
+        run: cargo check --locked -p clipnet-hub
 
       - name: Run Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings

@@ -47,7 +47,7 @@ Options:
   --include-hub             Also build standalone clipnet-hub binary
   --install-deps            Force npm ci / npm install before building
   --install-apt-deps        Install missing Ubuntu/Debian build dependencies via apt-get
-  --skip-tests              Skip cargo test --workspace
+  --skip-tests              Skip tests for the Tauri release and shared Rust crates
   --skip-checksums          Skip generating SHA256SUMS.txt
   --version <X.Y.Z>         Override version via CLIPNET_VERSION_OVERRIDE
   --output-dir <path>       Directory to stage built packages
@@ -282,7 +282,7 @@ if [[ "$DRY_RUN" == true ]]; then
     fi
   fi
   if [[ "$CAN_RUN_TESTS" == true ]]; then
-    echo "  cargo test --workspace --locked --target ${TARGET_TRIPLE}"
+    echo "  cargo test --workspace --exclude clipnet-slint --locked --target ${TARGET_TRIPLE}"
   elif [[ "$SKIP_TESTS" == false ]]; then
     echo "  (skip tests: cross-compiling ${RESOLVED_ARCH} on ${HOST_ARCH} host)"
   fi
@@ -328,7 +328,7 @@ fi
 if [[ "$CAN_RUN_TESTS" == true ]]; then
   echo ""
   echo "==> Running Rust workspace tests (${TARGET_TRIPLE})"
-  cargo test --workspace --locked --target "$TARGET_TRIPLE"
+  cargo test --workspace --exclude clipnet-slint --locked --target "$TARGET_TRIPLE"
 elif [[ "$SKIP_TESTS" == false ]]; then
   echo ""
   echo "[clipnet] Skipping tests: cannot execute ${RESOLVED_ARCH} test binaries on ${HOST_ARCH} host."
