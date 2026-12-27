@@ -2,7 +2,6 @@ param(
     [Parameter(Mandatory)]
     [ValidateSet('x86_64-pc-windows-msvc', 'aarch64-pc-windows-msvc', 'x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu', 'x86_64-apple-darwin', 'aarch64-apple-darwin')]
     [string]$Target,
-    [Parameter(Mandatory)]
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+$')]
     [string]$Version,
     [string]$BinaryPath,
@@ -11,6 +10,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+if (-not $Version) {
+    $resolverArgs = @((Join-Path $root 'scripts/resolve-build-version.mjs'))
+    if (-not $DryRun) { $resolverArgs += '--allocate' }
+    $Version = & node @resolverArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Failed to resolve installer version' }
+}
 $targetDir = Join-Path $root 'target/slint-build'
 $packageRoot = Join-Path $root "target/slint-packages/standalone/$Target/$Version"
 $executableName = 'clipboard-net-slint'

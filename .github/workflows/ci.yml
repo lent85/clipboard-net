@@ -28,6 +28,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Test installer version resolution
+        run: node --test scripts/resolve-build-version.test.mjs
+
       - name: Check TypeScript and build Vite bundle
         run: npm run build
 

@@ -198,7 +198,10 @@ try {
     $CanRunTests = (-not $SkipTests) -and ($HostArch -eq $ResolvedArch)
 
     Write-Host "ClipboardNet Windows Build Plan" -ForegroundColor Green
-    Write-Host "  Version      : $($VersionInfo.version) (source=$($VersionInfo.source), commit=$($VersionInfo.gitSha))"
+    Write-Host "  Version      : $($VersionInfo.version) (source=$($VersionInfo.source), commit=$($VersionInfo.gitSha), dirty=$($VersionInfo.isDirty))"
+    if ($VersionInfo.source -eq 'local-revision') {
+        Write-Host "  Note         : Local revision is reserved when the Tauri build starts."
+    }
     Write-Host "  Host Arch    : $HostArch"
     Write-Host "  Target Arch  : $ResolvedArch ($TargetTriple)"
     Write-Host "  Bundles      : $BundleCsv"

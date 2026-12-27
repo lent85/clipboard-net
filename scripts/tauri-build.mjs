@@ -4,14 +4,14 @@ import os from "node:os";
 import path from "node:path";
 import { resolveBuildVersion } from "./resolve-build-version.mjs";
 
-const info = resolveBuildVersion();
+const info = resolveBuildVersion({ allocate: true });
 const tmpConfigPath = path.join(
   os.tmpdir(),
   `clipnet-tauri-version-${process.pid}.json`
 );
 
 console.log(
-  `[clipnet] Building Tauri bundles with version ${info.version} (source=${info.source}, commit=${info.gitSha})`
+  `[clipnet] Building Tauri bundles with version ${info.version} (source=${info.source}, commit=${info.gitSha}, dirty=${info.isDirty ?? "unknown"})`
 );
 
 fs.writeFileSync(

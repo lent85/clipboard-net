@@ -52,8 +52,10 @@ Chạy tự động khi **`push` lên `main`/`master`** (xuất GitHub Actions a
 
 ### 2.3 Versioning Tự động theo Commit (`scripts/resolve-build-version.mjs`)
 Để mỗi commit mới tạo ra bộ cài **luôn nâng cấp đè được** bản cũ trên hệ điều hành mà không làm bẩn `Cargo.lock` hay các manifest gốc:
-- **Build nhánh `main`/`master`, `workflow_dispatch`, hoặc build local (`npm run tauri:build`):**
-  - Pipeline (với `fetch-depth: 0` để lấy đủ lịch sử git) và script local tự tính phiên bản theo công thức **`MAJOR.MINOR.<base_patch + git_commit_count>`** (ví dụ `0.1.6`, `0.1.7`, ...), sau đó truyền vào Tauri qua cờ `--config` tạm thời.
+- **Build nhánh trong CI:** Pipeline dùng `fetch-depth: 0` và tính phiên bản theo công thức **`MAJOR.MINOR.<base_patch + git_commit_count>`**, sau đó truyền vào Tauri qua cờ `--config` tạm thời.
+- **Build local:** Mỗi lần chạy `npm run tauri:build` hoặc đóng gói Slint không chỉ định `-Version` sẽ cấp số patch lớn hơn số đã cấp trước đó trong checkout, ít nhất bằng `base_patch + git_commit_count`. Cách này áp dụng cả khi có thay đổi chưa commit và cả khi build lại cùng mã nguồn. Revision được lưu trong `target/build-version/revisions.json`, có khóa khi build đồng thời. Bản xem trước `--dry-run` không cấp số. Nếu build thất bại, số đã cấp vẫn được giữ để tránh trùng.
+  - Bộ đếm thuộc checkout hiện tại. Xóa `target/`, dùng checkout khác hoặc build trên CI có thể tạo phiên bản thấp hơn bản local đã cài. Trước khi phân phối hoặc nâng cấp giữa các môi trường, chọn phiên bản `X.Y.Z` cao hơn bản đã cài qua `-Version`, `CLIPNET_VERSION_OVERRIDE` hoặc tag phát hành.
+  - `-Version`, `CLIPNET_VERSION_OVERRIDE` và tag phát hành giữ nguyên phiên bản được chỉ định, kể cả khi có thay đổi chưa commit. Slint dùng `-Version` khi cần chọn chính xác phiên bản.
   - **Vì sao dùng số nguyên 3 phần (`0.1.<commit_count>`) thay vì `0.1.0-dev.<commit_count>` hoặc `+sha`?** Windows Installer / WiX (`.msi`) bỏ qua hậu tố pre-release/build metadata trong cơ chế `MajorUpgrade` (gây lỗi *"Another version is already installed"*), còn Debian `dpkg` coi `0.1.0-dev.6 < 0.1.0`. Dạng `MAJOR.MINOR.<base_patch + commit_count>` tăng đơn điệu và tương thích nâng cấp tại chỗ trên cả **`.deb`**, **`.msi`**, **`.exe` (NSIS)**, **`.AppImage`** và **`.dmg`**.
 - **Phát hành chính thức theo Tag (`refs/tags/vX.Y.Z`):**
   - Sử dụng chính xác phiên bản `X.Y.Z` của tag (và kiểm tra khớp với `Cargo.toml`, `package.json`, `src-tauri/tauri.conf.json`).

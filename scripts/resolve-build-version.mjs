@@ -6,6 +6,62 @@ import { pathToFileURL } from "node:url";
 const SEMVER_PREFIX_RE = /^(\d+)\.(\d+)\.(\d+)/;
 const FULL_SEMVER_RE = /^\d+\.\d+\.\d+([-.+][0-9A-Za-z.-]+)?$/;
 const MAX_MSI_PATCH = 65535;
+const LOCAL_BUILD_DIR = path.join("target", "build-version");
+
+function localPatch(cwd, base, minimum, allocate) {
+  const dir = path.join(cwd, LOCAL_BUILD_DIR);
+  const statePath = path.join(dir, "revisions.json");
+  const key = `${base.major}.${base.minor}`;
+  const readState = () => {
+    try {
+      const value = JSON.parse(fs.readFileSync(statePath, "utf8"));
+      if (!value || typeof value !== "object" || Array.isArray(value) ||
+          Object.values(value).some((patch) => !Number.isInteger(patch) || patch < 0 || patch > MAX_MSI_PATCH)) {
+        throw new Error("Invalid revision data");
+      }
+      return value;
+    } catch (error) {
+      if (error.code === "ENOENT") return {};
+      throw new Error(`Cannot read local build revisions at ${statePath}: ${error.message}`);
+    }
+  };
+  const next = (state) => {
+    const patch = Math.max(minimum, (state[key] ?? -1) + 1);
+    if (patch > MAX_MSI_PATCH) {
+      throw new Error(`Local patch version ${patch} exceeds the Windows MSI limit (${MAX_MSI_PATCH}). Increase the base minor version.`);
+    }
+    return patch;
+  };
+  if (!allocate) return next(readState());
+
+  fs.mkdirSync(dir, { recursive: true });
+  const lockPath = path.join(dir, "revision-lock");
+  const deadline = Date.now() + 10000;
+  for (;;) {
+    try {
+      fs.mkdirSync(lockPath);
+      break;
+    } catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      if (Date.now() >= deadline) {
+        throw new Error(`Timed out waiting for ${lockPath}. Check for another build; if none is running, remove the stale lock directory.`);
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
+  const tempPath = path.join(dir, `revisions-${process.pid}.tmp`);
+  try {
+    const state = readState();
+    const patch = next(state);
+    state[key] = patch;
+    fs.writeFileSync(tempPath, `${JSON.stringify(state, null, 2)}\n`);
+    fs.renameSync(tempPath, statePath);
+    return patch;
+  } finally {
+    fs.rmSync(tempPath, { force: true });
+    fs.rmdirSync(lockPath);
+  }
+}
 
 function readGit(args, cwd) {
   return execFileSync("git", args, {
@@ -29,10 +85,10 @@ function parseSemverTriple(version, label) {
 
 /**
  * Resolve the Tauri package/installer version for local builds and CI workflows.
- * Uses MAJOR.MINOR.<base_patch + commit_count> on branch builds for monotonic OS upgrades,
+ * Uses commit count in CI and a persistent local counter for local branch builds,
  * and exact X.Y.Z when building from a v* release tag or explicit override.
  */
-export function resolveBuildVersion({ env = process.env, cwd = process.cwd() } = {}) {
+export function resolveBuildVersion({ env = process.env, cwd = process.cwd(), allocate = false } = {}) {
   const tauriConfPath = path.join(cwd, "src-tauri", "tauri.conf.json");
   const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, "utf8"));
   const baseVersion = String(tauriConf.version ?? "").trim();
@@ -41,6 +97,7 @@ export function resolveBuildVersion({ env = process.env, cwd = process.cwd() } =
   let commitCount = null;
   let gitSha = "unknown";
   let isShallow = false;
+  let isDirty = null;
 
   try {
     const rawCount = readGit(["rev-list", "--count", "HEAD"], cwd);
@@ -53,7 +110,11 @@ export function resolveBuildVersion({ env = process.env, cwd = process.cwd() } =
       gitSha = sha;
     }
     isShallow = readGit(["rev-parse", "--is-shallow-repository"], cwd) === "true";
-  } catch {
+    isDirty = Boolean(readGit(["status", "--porcelain", "--untracked-files=normal"], cwd));
+  } catch (error) {
+    if (fs.existsSync(path.join(cwd, ".git"))) {
+      throw new Error(`Cannot inspect the Git repository: ${error.message}`);
+    }
     // Source archives without .git fall back cleanly to baseVersion.
   }
 
@@ -75,6 +136,7 @@ export function resolveBuildVersion({ env = process.env, cwd = process.cwd() } =
       gitSha,
       source: "override",
       isShallow,
+      isDirty,
     };
   }
 
@@ -105,6 +167,7 @@ export function resolveBuildVersion({ env = process.env, cwd = process.cwd() } =
       gitSha,
       source: "tag",
       isShallow,
+      isDirty,
     };
   }
 
@@ -114,7 +177,10 @@ export function resolveBuildVersion({ env = process.env, cwd = process.cwd() } =
         "[clipnet] Warning: git repository is shallow; commit count may be inaccurate. Use fetch-depth: 0 in CI.\n"
       );
     }
-    const patch = base.patch + commitCount;
+    const local = !env.CI;
+    const patch = local
+      ? localPatch(cwd, base, base.patch + commitCount, allocate)
+      : base.patch + commitCount;
     if (patch > MAX_MSI_PATCH) {
       throw new Error(
         `Resolved patch version ${patch} exceeds Windows MSI 16-bit limit (${MAX_MSI_PATCH}). The versioning scheme must be revised before producing another MSI.`
@@ -128,8 +194,9 @@ export function resolveBuildVersion({ env = process.env, cwd = process.cwd() } =
       patch,
       commitCount,
       gitSha,
-      source: "commit-count",
+      source: local ? "local-revision" : "commit-count",
       isShallow,
+      isDirty,
     };
   }
 
@@ -143,6 +210,7 @@ export function resolveBuildVersion({ env = process.env, cwd = process.cwd() } =
     gitSha,
     source: "base",
     isShallow,
+    isDirty,
   };
 }
 
@@ -151,6 +219,7 @@ function runCli(argv) {
   let writeGithubEnv = false;
   let prebuiltUi = false;
   let asJson = false;
+  let allocate = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -167,12 +236,14 @@ function runCli(argv) {
       writeGithubEnv = true;
     } else if (arg === "--json") {
       asJson = true;
+    } else if (arg === "--allocate") {
+      allocate = true;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }
   }
 
-  const info = resolveBuildVersion();
+  const info = resolveBuildVersion({ allocate });
 
   if (writeConfigPath) {
     const absPath = path.resolve(process.cwd(), writeConfigPath);

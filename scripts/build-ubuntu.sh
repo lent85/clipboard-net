@@ -249,6 +249,9 @@ fi
 
 echo "ClipboardNet Ubuntu/Debian Build Plan"
 echo "  Version      : ${RESOLVED_VERSION} (source=${VERSION_SOURCE}, commit=${GIT_SHA})"
+if [[ "$VERSION_SOURCE" == "local-revision" ]]; then
+  echo "  Note         : Local revision is reserved when the Tauri build starts."
+fi
 echo "  Host Arch    : ${HOST_ARCH}"
 echo "  Target Arch  : ${RESOLVED_ARCH} (${TARGET_TRIPLE})"
 echo "  Bundles      : ${BUNDLE_CSV}"
