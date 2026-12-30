@@ -1324,6 +1324,26 @@ impl SyncEngine {
         Ok(())
     }
 
+    pub async fn dismiss_transfer(&self, transfer_id: Uuid) -> Result<bool, String> {
+        let removed = self.transfers.dismiss_transfer(transfer_id).await?;
+        if removed {
+            let _ = self.events_tx.send(EngineEvent::TransfersUpdated(
+                self.transfers.list_transfers().await,
+            ));
+        }
+        Ok(removed)
+    }
+
+    pub async fn clear_finished_transfers(&self) -> usize {
+        let removed = self.transfers.clear_finished_transfers().await;
+        if removed > 0 {
+            let _ = self.events_tx.send(EngineEvent::TransfersUpdated(
+                self.transfers.list_transfers().await,
+            ));
+        }
+        removed
+    }
+
     pub async fn list_transfers(&self) -> Vec<TransferInfo> {
         self.transfers.list_transfers().await
     }

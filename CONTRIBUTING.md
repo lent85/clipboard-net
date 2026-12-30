@@ -4,14 +4,14 @@ Thank you for your interest in contributing to **ClipboardNet**!
 
 ## Prerequisites
 
-- **Rust:** Stable toolchain (`>= 1.88`) with `rustfmt` and `clippy` components installed
+- **Rust:** Stable toolchain (`>= 1.100` for workspace checks) with `rustfmt` and `clippy` components installed
 - **Node.js:** `>= 20` (CI runs Node `22`) with `npm`
 - **Ubuntu / Debian system libraries:**
   ```bash
   sudo apt update && sudo apt install -y \
     build-essential pkg-config libssl-dev \
     libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-    librsvg2-dev libxdo-dev patchelf libx11-dev \
+    librsvg2-dev libxdo-dev patchelf libx11-dev libxkbcommon-x11-dev \
     libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev
   ```
 - **Windows 10 / 11 (x86_64 & ARM64):** Visual Studio Build Tools (Desktop development with C++ workload) and WebView2 Runtime

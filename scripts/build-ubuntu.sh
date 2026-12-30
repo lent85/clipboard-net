@@ -285,7 +285,7 @@ if [[ "$DRY_RUN" == true ]]; then
     fi
   fi
   if [[ "$CAN_RUN_TESTS" == true ]]; then
-    echo "  cargo test --workspace --exclude clipnet-slint --locked --target ${TARGET_TRIPLE}"
+    echo "  cargo test -p clipboard-net -p clipnet-core -p clipnet-hub --locked --target ${TARGET_TRIPLE}"
   elif [[ "$SKIP_TESTS" == false ]]; then
     echo "  (skip tests: cross-compiling ${RESOLVED_ARCH} on ${HOST_ARCH} host)"
   fi
@@ -330,8 +330,8 @@ fi
 
 if [[ "$CAN_RUN_TESTS" == true ]]; then
   echo ""
-  echo "==> Running Rust workspace tests (${TARGET_TRIPLE})"
-  cargo test --workspace --exclude clipnet-slint --locked --target "$TARGET_TRIPLE"
+  echo "==> Testing Tauri, core, and Hub (${TARGET_TRIPLE})"
+  cargo test -p clipboard-net -p clipnet-core -p clipnet-hub --locked --target "$TARGET_TRIPLE"
 elif [[ "$SKIP_TESTS" == false ]]; then
   echo ""
   echo "[clipnet] Skipping tests: cannot execute ${RESOLVED_ARCH} test binaries on ${HOST_ARCH} host."

@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     Resolves the monotonic build version via scripts/resolve-build-version.mjs (via scripts/tauri-build.mjs),
-    verifies required toolchains, runs workspace tests (unless skipped or cross-compiling),
+    verifies required toolchains, runs Tauri and shared Rust tests (unless skipped or cross-compiling),
     builds the requested Tauri installer bundles, stages outputs into target/packages/windows-<arch>,
     and generates SHA256SUMS.txt.
 
@@ -221,7 +221,7 @@ try {
             Write-Host "  $NpmCmd"
         }
         if ($CanRunTests) {
-            Write-Host "  cargo test --workspace --exclude clipnet-slint --locked --target $TargetTriple"
+            Write-Host "  cargo test -p clipboard-net -p clipnet-core -p clipnet-hub --locked --target $TargetTriple"
         } elseif (-not $SkipTests) {
             Write-Host "  (skip tests: cross-compiling $ResolvedArch on $HostArch host)"
         }
@@ -254,8 +254,8 @@ try {
     }
 
     if ($CanRunTests) {
-        Invoke-Step "Running Rust workspace tests ($TargetTriple)" {
-            & cargo test --workspace --exclude clipnet-slint --locked --target $TargetTriple
+        Invoke-Step "Testing Tauri, core, and Hub ($TargetTriple)" {
+            & cargo test -p clipboard-net -p clipnet-core -p clipnet-hub --locked --target $TargetTriple
             Assert-LastExitCode "cargo test"
         }
     } elseif (-not $SkipTests) {

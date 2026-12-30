@@ -33,6 +33,15 @@ pub enum TransferState {
     Rejected,
 }
 
+impl TransferState {
+    pub fn is_finished(self) -> bool {
+        matches!(
+            self,
+            Self::Completed | Self::Failed | Self::Cancelled | Self::Rejected
+        )
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TransferInfo {
     pub transfer_id: Uuid,
@@ -500,6 +509,47 @@ impl TransferManager {
         None
     }
 
+    pub async fn dismiss_transfer(&self, transfer_id: Uuid) -> Result<bool, String> {
+        {
+            let mut outgoing = self.outgoing.lock().await;
+            if let Some(entry) = outgoing.get(&transfer_id) {
+                if !entry.info.state.is_finished() {
+                    return Err("Cannot clear an active transfer".to_string());
+                }
+                outgoing.remove(&transfer_id);
+                return Ok(true);
+            }
+        }
+        {
+            let mut incoming = self.incoming.lock().await;
+            if let Some(entry) = incoming.get(&transfer_id) {
+                if !entry.info.state.is_finished() {
+                    return Err("Cannot clear an active transfer".to_string());
+                }
+                incoming.remove(&transfer_id);
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    pub async fn clear_finished_transfers(&self) -> usize {
+        let mut removed = 0usize;
+        {
+            let mut outgoing = self.outgoing.lock().await;
+            let before = outgoing.len();
+            outgoing.retain(|_, entry| !entry.info.state.is_finished());
+            removed += before - outgoing.len();
+        }
+        {
+            let mut incoming = self.incoming.lock().await;
+            let before = incoming.len();
+            incoming.retain(|_, entry| !entry.info.state.is_finished());
+            removed += before - incoming.len();
+        }
+        removed
+    }
+
     pub async fn list_transfers(&self) -> Vec<TransferInfo> {
         let mut all = Vec::new();
         for v in self.outgoing.lock().await.values() {
@@ -817,6 +867,72 @@ mod tests {
         assert_eq!(top_paths.len(), 1);
         let received_bytes = fs::read(top_paths[0].join("nested").join("sample.bin")).unwrap();
         assert_eq!(received_bytes, payload_bytes);
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test]
+    async fn dismiss_and_clear_finished_transfers_preserve_active_entries() {
+        let base = std::env::temp_dir().join(format!("clipnet-xfer-clear-{}", Uuid::new_v4()));
+        let src_file = base.join("note.txt");
+        let dl_dir = base.join("downloads");
+        fs::create_dir_all(&base).unwrap();
+        fs::write(&src_file, b"hello").unwrap();
+
+        let mgr = TransferManager::new(dl_dir);
+        let peer_id = Uuid::new_v4();
+
+        let (_, pending_out) = mgr
+            .prepare_outgoing(
+                std::slice::from_ref(&src_file),
+                Uuid::new_v4(),
+                "Local",
+                "windows",
+                Some(peer_id),
+                Some("Peer"),
+            )
+            .await
+            .unwrap();
+
+        let (_, done_out) = mgr
+            .prepare_outgoing(
+                std::slice::from_ref(&src_file),
+                Uuid::new_v4(),
+                "Local",
+                "windows",
+                Some(peer_id),
+                Some("Peer"),
+            )
+            .await
+            .unwrap();
+        mgr.finish_outgoing(done_out.transfer_id, true, None)
+            .await
+            .unwrap();
+
+        let cancelled_in_id = Uuid::new_v4();
+        mgr.register_incoming_offer(cancelled_in_id, peer_id, "Peer".into(), &[], 0, false)
+            .await
+            .unwrap();
+        mgr.cancel_transfer(cancelled_in_id, None).await.unwrap();
+
+        let rejected_in_id = Uuid::new_v4();
+        mgr.register_incoming_offer(rejected_in_id, peer_id, "Peer".into(), &[], 0, false)
+            .await
+            .unwrap();
+        mgr.reject_incoming(rejected_in_id).await.unwrap();
+
+        assert!(mgr.dismiss_transfer(pending_out.transfer_id).await.is_err());
+        assert_eq!(mgr.dismiss_transfer(Uuid::new_v4()).await.unwrap(), false);
+        assert_eq!(
+            mgr.dismiss_transfer(done_out.transfer_id).await.unwrap(),
+            true
+        );
+        assert_eq!(mgr.list_transfers().await.len(), 3);
+
+        assert_eq!(mgr.clear_finished_transfers().await, 2);
+        let remaining = mgr.list_transfers().await;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].transfer_id, pending_out.transfer_id);
 
         let _ = fs::remove_dir_all(&base);
     }

@@ -144,9 +144,9 @@ jobs:
           node scripts/resolve-build-version.mjs --write-config .tauri-version.override.json --prebuilt-ui --github-env
           cat .tauri-version.override.json
 
-      - name: Run Rust workspace tests
+      - name: Test Tauri, core, and Hub
         if: matrix.run_tests
-        run: cargo test --workspace --exclude clipnet-slint --locked --target ${{ matrix.target }}
+        run: cargo test -p clipboard-net -p clipnet-core -p clipnet-hub --locked --target ${{ matrix.target }}
 
       - name: Build standalone clipnet-hub & Tauri bundles
         env:
