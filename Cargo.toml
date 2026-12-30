@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/clipnet-core", "crates/clipnet-hub", "crates/clipnet-slint", "src-tauri"]
+members = ["crates/clipnet-core", "crates/clipnet-hub", "crates/clipnet-slint", "crates/clipnet-gpui", "src-tauri"]
 resolver = "2"
 
 [workspace.package]
