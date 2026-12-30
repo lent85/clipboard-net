@@ -467,7 +467,7 @@ fn run_x11_loop(
                 }
             }
             Event::SelectionRequest(req) => {
-                handle_selection_request(&conn, our_win, &atoms, &req, &served, &mut outgoing_incr);
+                handle_selection_request(&conn, &atoms, &req, &served, &mut outgoing_incr);
             }
             Event::PropertyNotify(prop) if prop.state == Property::DELETE => {
                 handle_incr_delete(&conn, &prop, &mut outgoing_incr);
@@ -712,7 +712,6 @@ fn read_incr_property(conn: &RustConnection, win: Window, prop: Atom) -> Option<
 
 fn handle_selection_request(
     conn: &RustConnection,
-    our_win: Window,
     atoms: &Atoms,
     req: &SelectionRequestEvent,
     served: &Option<ServedClipboard>,
@@ -820,7 +819,6 @@ fn handle_selection_request(
     if write_ok {
         notify.property = prop;
     }
-    let _ = our_win;
     let _ = conn.send_event(false, req.requestor, EventMask::NO_EVENT, notify);
     let _ = conn.flush();
 }

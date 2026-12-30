@@ -3,7 +3,7 @@ use clipnet_core::config::{AppConfig, AppPaths, ConnectionProfile, ConnectionPro
 use clipnet_core::engine::{EngineEvent, SyncEngine};
 use clipnet_core::history::HistoryItemKind;
 use clipnet_core::transfer::TransferState;
-use clipnet_core::transport::p2p_server::{IncomingPairStatus, PairResponseAction};
+use clipnet_core::transport::p2p_server::{IncomingPairStatus, IncomingPairUi, PairResponseAction};
 use clipnet_core::transport::OutboundPairState;
 use clipnet_hub::{HubConfig, HubServer};
 use image::{ImageBuffer, ImageFormat, Rgba};
@@ -316,13 +316,27 @@ async fn wan_relay_room_isolates_and_encrypts() {
     let _ = fs::remove_dir_all(&base_c);
 }
 
+fn pick_port() -> u16 {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.local_addr().unwrap().port()
+}
+
+async fn wait_for_incoming_pair(engine: &SyncEngine) -> IncomingPairUi {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(pair) = engine.list_incoming_pairs().await.into_iter().next() {
+                return pair;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("Bob did not receive pairing request")
+}
+
 #[tokio::test]
 async fn lan_p2p_pin_pairing_and_direct_sync() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let pick_port = || {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
     let port_a = pick_port();
     let port_b = pick_port();
     let udp_port = pick_port();
@@ -353,7 +367,7 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
         .await
         .unwrap();
 
-    // Alice starts pairing to Bob (starts in WaitingApproval until Bob picks Direct or PIN)
+    // The challenge requires a PIN before Bob reveals it in the UI.
     let out_pair = eng_a
         .start_pairing(&format!("127.0.0.1:{port_b}"))
         .await
@@ -361,21 +375,10 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
     assert!(out_pair.requires_pin);
     assert_eq!(out_pair.state, OutboundPairState::PinRequired);
 
-    // Wait for Bob to register incoming pair request
-    let incoming = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let list = eng_b.list_incoming_pairs().await;
-            if let Some(first) = list.first() {
-                break first.clone();
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("Bob did not receive pairing request");
+    let incoming = wait_for_incoming_pair(&eng_b).await;
     assert_eq!(incoming.status, IncomingPairStatus::Pending);
 
-    // Bob selects RequirePin -> status becomes PinIssued and Alice receives PairModeSelected
+    // Bob selects Require PIN to display the code.
     eng_b
         .respond_incoming_pair(incoming.request_id, PairResponseAction::RequirePin)
         .await
@@ -498,10 +501,6 @@ async fn lan_p2p_pin_pairing_and_direct_sync() {
 #[tokio::test]
 async fn lan_p2p_rejects_direct_pairing_without_pin() {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let pick_port = || {
-        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        l.local_addr().unwrap().port()
-    };
     let port_a = pick_port();
     let port_b = pick_port();
     let udp_port = pick_port();
@@ -533,19 +532,9 @@ async fn lan_p2p_rejects_direct_pairing_without_pin() {
         .unwrap();
     assert_eq!(out_pair.state, OutboundPairState::PinRequired);
 
-    let incoming = tokio::time::timeout(Duration::from_secs(5), async {
-        loop {
-            let list = eng_b.list_incoming_pairs().await;
-            if let Some(first) = list.first() {
-                break first.clone();
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("Bob did not receive pairing request");
+    let incoming = wait_for_incoming_pair(&eng_b).await;
 
-    // Bob accepts directly without issuing or entering any PIN
+    // A legacy direct-accept request must fail without pairing the devices.
     eng_b
         .respond_incoming_pair(incoming.request_id, PairResponseAction::AcceptDirect)
         .await

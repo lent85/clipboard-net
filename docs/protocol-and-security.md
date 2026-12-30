@@ -18,8 +18,9 @@ Giao thức phiên bản hiện tại là `PROTOCOL_VERSION = 1`, trao đổi qu
 | `Ping` / `Pong` | Hai chiều | Đo độ trễ **RTT (ms)** và giữ kết nối WebSocket (`seq`, `sent_at_ms`) |
 | `PairRequest` | Initiator -> Responder | Bắt đầu ghép đôi LAN, gửi thông tin thiết bị và `nonce_hex` (16 bytes) |
 | `PairChallenge` | Responder -> Initiator | Trả về thông tin thiết bị đích, `nonce_hex` thứ hai và cờ `requires_pin` |
-| `PairConfirm` | Initiator -> Responder | Gửi `shared_secret` 32 bytes mới sinh, đã mã hóa bằng khóa dẫn xuất từ PIN 6 số |
-| `PairResult` | Responder -> Initiator | Xác nhận `accepted` hoặc lý do từ chối khi sai PIN / người dùng bấm Reject |
+| `PairModeSelected` | Responder -> Initiator | Client vẫn xử lý `requires_pin=true` từ peer cũ. Server hiện tại yêu cầu PIN ngay trong `PairChallenge`. |
+| `PairConfirm` | Initiator -> Responder | Gửi `shared_secret` dạng hex từ 32 byte ngẫu nhiên, đã mã hóa bằng khóa dẫn xuất từ PIN 6 số |
+| `PairResult` | Responder -> Initiator | Xác nhận `accepted` hoặc lý do từ chối và cờ `retryable`. Ghép đôi trực tiếp không qua PIN bị từ chối. |
 | `Encrypted` | Hai chiều (E2EE) | Mang `sender_id`, `target_id` tùy chọn (`None` = broadcast), và `EncryptedEnvelope` |
 | `Error` | Server -> Client | Thông báo lỗi xác thực (`AUTH_FAILED`) hoặc vi phạm giao thức |
 
@@ -32,7 +33,8 @@ Giao thức phiên bản hiện tại là `PROTOCOL_VERSION = 1`, trao đổi qu
 | `FileAccept` | Phản hồi chấp nhận nhận file cho `transfer_id` |
 | `FileReject` | Từ chối nhận file kèm `reason` |
 | `FileChunk` | Mảnh dữ liệu `256 KB` (`transfer_id`, `file_index`, `offset`, `data_b64`, `is_last_of_file`) |
-| `FileComplete` | Xác nhận bên nhận đã kiểm tra toàn vẹn SHA-256 (`ok`, `error`) |
+| `FileComplete` | Bên gửi báo kết quả truyền (`ok`, `error`). Bên nhận tự kiểm tra từng tệp. |
+| `ClearUnpinnedHistory` | Yêu cầu xóa các mục chưa ghim trên thiết bị nhận khi người gửi chọn đồng bộ thao tác này |
 | `FileCancel` | Hủy phiên truyền đang chạy từ một trong hai phía |
 
 ---
@@ -48,8 +50,8 @@ Mọi kênh truyền đều sử dụng **AES-256-GCM** với nonce ngẫu nhiê
 | **LAN / Direct Peer Key** | `derive_key(shared_secret, "clipnet-peer-v1")` | Khóa mã hóa P2P giữa 2 thiết bị đã ghép đôi |
 | **Hub / SSH Key** | `derive_key(room_secret, "clipnet-hub-v1")` | Khóa mã hóa nhóm thiết bị dùng chung Embedded/External Hub |
 | **LAN Pairing Key** | `derive_key(pin, "clipnet-pair-v1:{nonce_a}:{nonce_b}")` | Khóa tạm thời bảo vệ trao đổi `shared_secret` qua PIN 6 số |
-| **WAN Relay Room ID** | `SHA-256("clipnet-room-id-v1:" + room_code)[..16]` hex | Định danh phòng trên server Relay mà không lộ `room_code` gốc |
-| **WAN Relay Key** | `derive_key(room_code, "clipnet-hub-v1")` | Mã hóa đầu cuối trên client; server Relay không có khóa này |
+| **WAN Relay Room ID** | `SHA-256("clipnet-room-id-v1:" + room_code.trim())[..16]` hex | Định danh phòng trên server Relay mà không lộ `room_code` gốc |
+| **WAN Relay Key** | `derive_key(room_code.trim(), "clipnet-relay-v1")` | Mã hóa đầu cuối trên client; server Relay không có khóa này |
 | **Hub Auth Proof** | `SHA-256("clipnet-auth-v1:" + secret + ":" + device_id)` | Chứng minh client biết `hub_secret` mà không gửi secret thô trong `Hello` |
 | **Device Fingerprint** | `SHA-256("clipnet-fp-v1:" + device_id + identity_key)[..8]` | Hiển thị dạng `XXXX:XXXX:XXXX:XXXX` để đối chiếu trực quan |
 
@@ -62,13 +64,13 @@ Mọi kênh truyền đều sử dụng **AES-256-GCM** với nonce ngẫu nhiê
 ```mermaid
 flowchart LR
     C["Client (ws_client.rs)"] -->|"1. Ket noi WSS khong co cert_fingerprint"| V1["CaptureFingerprintWebPkiVerifier"]
-    V1 -->|"2. Server dung chung chi tu ky -> TLS loi + luu observed_cert_fingerprint"| UI["ConnectionsView / Profile Card"]
+    V1 -->|"2. Server dung chung chi tu ky -> TLS loi, tra detected_cert_fingerprint cho UI"| UI["ConnectionsView / Profile Card"]
     UI -->|"3. Nguoi dung doi chieu & bam Trust & Pin Cert"| CFG["Luu cert_fingerprint vao config.json"]
     CFG -->|"4. Ket noi lai voi cert_fingerprint"| V2["PinnedCertVerifier (So khop SHA-256 DER)"]
     V2 -->|"5. Khop fingerprint -> Ket noi WSS thanh cong"| OK["Encrypted Sync Session"]
 
     subgraph Relay["Zero-Knowledge WAN Relay (clipnet-hub)"]
-        R1["Client A (room_code)"] -->|"Route /ws/relay/{room_id_hash}"| HUB["clipnet-hub chi thay SHA-256 room_id & ciphertext"]
+        R1["Client A (room_code)"] -->|"Route /ws/relay/{room_id_hash}"| HUB["clipnet-hub nhan room_id, thong tin thiet bi va ciphertext"]
         HUB -->|"Chuyen tiep nguyen ven JSON"| R2["Client B (cung room_code)"]
     end
 ```
@@ -79,7 +81,7 @@ flowchart LR
 
 1. **Tự động bỏ qua Password Manager (`is_sensitive_mime_target`):**
    - **Linux:** `x-kde-passwordManagerHint`, `application/x-keepassxc-secret`, `org.freedesktop.secret`
-   - **Windows:** `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory`
+   - **Windows:** `ExcludeClipboardContentFromMonitorProcessing`. Riêng `CanIncludeInClipboardHistory` không kích hoạt bộ lọc.
    - **macOS:** `org.nspasteboard.ConcealedType`, `org.nspasteboard.TransientType`, `com.agilebits.onepassword`
 2. **Bộ lọc Regex người dùng (`PrivacyConfig.blocked_patterns`):** Chặn đồng bộ các chuỗi khớp mẫu bí mật tùy chỉnh (API key, token nội bộ, số thẻ...).
 3. **Chống Path Traversal khi nhận File (`sanitize_rel_path`):** Từ chối mọi đường dẫn tuyệt đối (`/etc/...`), tiền tố ổ đĩa Windows (`C:\...`), segment `.` / `..`, và ký tự null trước khi ghi vào tệp `.part`.

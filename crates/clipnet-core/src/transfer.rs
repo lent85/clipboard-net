@@ -104,10 +104,6 @@ impl TransferManager {
         *self.download_dir.lock().await = dir;
     }
 
-    pub async fn get_download_dir(&self) -> PathBuf {
-        self.download_dir.lock().await.clone()
-    }
-
     pub async fn prepare_outgoing(
         &self,
         paths: &[PathBuf],

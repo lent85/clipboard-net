@@ -110,6 +110,13 @@ export function formatSpeed(bps: number): string {
   return `${formatBytes(bps)}/s`;
 }
 
+export function formatCountdown(expiresAtMs: number, nowMs: number): string {
+  const secs = Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000));
+  const mins = Math.floor(secs / 60);
+  const rem = secs % 60;
+  return `${mins}:${rem.toString().padStart(2, "0")}`;
+}
+
 export function formatRelativeTime(tsMs: number): string {
   const diff = Math.max(0, Date.now() - tsMs);
   const secs = Math.floor(diff / 1000);

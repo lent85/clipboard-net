@@ -193,7 +193,6 @@ export function App() {
     };
   }, [pushToast, refreshAll]);
 
-  // Apply Dark / Light / System theme
   useEffect(() => {
     if (tab !== "connections") return;
     let cancelled = false;

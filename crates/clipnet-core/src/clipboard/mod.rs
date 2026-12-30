@@ -240,14 +240,10 @@ pub fn parse_uri_list(raw: &str) -> Vec<PathBuf> {
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("file://") {
-            let path_part = if rest.starts_with('/') {
-                rest
-            } else if let Some(stripped) = rest.strip_prefix("localhost/") {
-                // Keep leading '/'
-                return_localhost_slice(stripped, rest)
-            } else {
+            let path_part = rest.strip_prefix("localhost").unwrap_or(rest);
+            if !path_part.starts_with('/') {
                 continue;
-            };
+            }
             if let Ok(decoded) = urlencoding::decode(path_part) {
                 let p = PathBuf::from(decoded.into_owned());
                 if !p.as_os_str().is_empty() {
@@ -259,53 +255,19 @@ pub fn parse_uri_list(raw: &str) -> Vec<PathBuf> {
     out
 }
 
-fn return_localhost_slice<'a>(_stripped: &'a str, rest: &'a str) -> &'a str {
-    &rest["localhost".len()..]
-}
-
 pub fn parse_gnome_copied_files(raw: &str) -> Vec<PathBuf> {
-    let mut lines = raw.lines();
-    let Some(first) = lines.next() else {
-        return Vec::new();
-    };
-    let mode = first.trim();
-    if mode != "copy" && mode != "cut" {
-        return parse_uri_list(raw);
-    }
-    let rest: String = lines.collect::<Vec<_>>().join("\n");
-    parse_uri_list(&rest)
+    // The optional "copy" or "cut" line is already ignored by the URI parser.
+    parse_uri_list(raw)
 }
 
-pub fn format_uri_list(paths: &[PathBuf]) -> String {
-    let mut lines = Vec::with_capacity(paths.len());
-    for p in paths {
-        let s = p.to_string_lossy();
-        let encoded_segments: Vec<String> = s
-            .split('/')
-            .map(|seg| urlencoding::encode(seg).into_owned())
-            .collect();
-        let joined = encoded_segments.join("/");
-        if joined.starts_with('/') {
-            lines.push(format!("file://{joined}"));
-        } else {
-            lines.push(format!("file:///{joined}"));
-        }
-    }
-    if lines.is_empty() {
-        String::new()
-    } else {
-        format!("{}\r\n", lines.join("\r\n"))
-    }
-}
-
-pub fn format_gnome_copied_files(paths: &[PathBuf]) -> String {
-    let uri_part = paths
+fn file_uris(paths: &[PathBuf]) -> Vec<String> {
+    paths
         .iter()
-        .map(|p| {
-            let s = p.to_string_lossy();
-            let encoded = s
+        .map(|path| {
+            let encoded = path
+                .to_string_lossy()
                 .split('/')
-                .map(|seg| urlencoding::encode(seg).into_owned())
+                .map(urlencoding::encode)
                 .collect::<Vec<_>>()
                 .join("/");
             if encoded.starts_with('/') {
@@ -314,13 +276,21 @@ pub fn format_gnome_copied_files(paths: &[PathBuf]) -> String {
                 format!("file:///{encoded}")
             }
         })
-        .collect::<Vec<_>>()
-        .join("\n");
-    if uri_part.is_empty() {
-        String::new()
-    } else {
-        format!("copy\n{uri_part}")
+        .collect()
+}
+
+pub fn format_uri_list(paths: &[PathBuf]) -> String {
+    if paths.is_empty() {
+        return String::new();
     }
+    format!("{}\r\n", file_uris(paths).join("\r\n"))
+}
+
+pub fn format_gnome_copied_files(paths: &[PathBuf]) -> String {
+    if paths.is_empty() {
+        return String::new();
+    }
+    format!("copy\n{}", file_uris(paths).join("\n"))
 }
 
 pub fn is_sensitive_mime_target(targets: &[String]) -> Option<String> {
@@ -364,6 +334,37 @@ pub fn read_png_dimensions(png_bytes: &[u8]) -> Option<(u32, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uri_list_accepts_localhost_but_skips_remote_hosts() {
+        let input = "file://localhost/a%20b\nfile://localhost.example/c\nfile://host/d\nfile:///e";
+        assert_eq!(
+            parse_uri_list(input),
+            [PathBuf::from("/a b"), PathBuf::from("/e")]
+        );
+    }
+
+    #[test]
+    fn file_uri_formats_preserve_encoding_and_line_endings() {
+        let paths = [PathBuf::from("/a b/#1"), PathBuf::from("c%d")];
+        assert_eq!(
+            format_uri_list(&paths),
+            "file:///a%20b/%231\r\nfile:///c%25d\r\n"
+        );
+        assert_eq!(
+            format_gnome_copied_files(&paths),
+            "copy\nfile:///a%20b/%231\nfile:///c%25d"
+        );
+        assert_eq!(format_uri_list(&[]), "");
+        assert_eq!(format_gnome_copied_files(&[]), "");
+    }
+
+    #[test]
+    fn gnome_accepts_cut_and_plain_uri_lists() {
+        for input in ["cut\r\nfile:///a\r\n", "file:///a\n"] {
+            assert_eq!(parse_gnome_copied_files(input), [PathBuf::from("/a")]);
+        }
+    }
 
     #[test]
     fn uri_list_and_gnome_files_roundtrip() {

@@ -27,12 +27,13 @@ flowchart LR
 
 ### 2.1 Continuous Integration (`.github/workflows/ci.yml`)
 Chạy trên mọi `pull_request`, `push` vào `main`/`master`, và `workflow_dispatch`:
-- **`frontend` (`ubuntu-24.04`):** Chạy `npm ci`, `npm run typecheck` (`tsc --noEmit`) và `npm run build` (`tsc && vite build`).
+- **`frontend` (`ubuntu-24.04`):** Chạy `npm ci`, `node --test scripts/resolve-build-version.test.mjs` và `npm run build` (`tsc && vite build`).
 - **`rust-fmt` (`ubuntu-24.04`):** Chạy `cargo fmt --all -- --check`.
 - **`rust-check-and-test` (Matrix 3 OS: `ubuntu-24.04`, `windows-latest`, `macos-latest`):**
   - Tạo tệp `dist/index.html` stub để macro `tauri::generate_context!()` biên dịch được mà không cần chạy lại build frontend.
+  - Chạy `cargo check --locked -p clipnet-hub` để kiểm tra Hub độc lập, không kích hoạt các tính năng desktop.
   - Chạy `cargo clippy --workspace --all-targets -- -D warnings` (không chấp nhận bất kỳ cảnh báo nào).
-  - Chạy `cargo test --workspace --locked` (11 unit tests trong `clipnet-core` + 3 integration tests TLS Hub / WAN Relay / LAN P2P trong `clipnet-hub`).
+  - Chạy `cargo test --workspace --locked` (gồm cả Slint và các kiểm thử tích hợp tại `crates/clipnet-hub/tests/integration_sync.rs`).
 - **`docker` (`ubuntu-24.04`):** Kiểm tra build `Dockerfile` (`push: false`, tận dụng `.dockerignore` và GHA build cache).
 
 ### 2.2 Multi-Platform Build & Release (`.github/workflows/release.yml`)
@@ -50,7 +51,11 @@ Chạy tự động khi **`push` lên `main`/`master`** (xuất GitHub Actions a
 
 > **Lưu ý về Runner ARM64 trên GitHub:** `windows-11-arm` và `ubuntu-24.04-arm` miễn phí cho repository **public**; với repository **private**, các job này sử dụng hạn mức phút miễn phí hoặc cấu hình runner tương ứng của gói tài khoản GitHub.
 
-### 2.3 Versioning Tự động theo Commit (`scripts/resolve-build-version.mjs`)
+### 2.3 Đóng gói Slint (`.github/workflows/slint-preview.yml`)
+
+`release.yml` loại `clipnet-slint` khỏi lệnh kiểm thử khi đóng gói Tauri. Workflow Slint chạy riêng trên tag `vX.Y.Z` hoặc khi nhập phiên bản `X.Y.Z` qua `workflow_dispatch`. Workflow này chạy `cargo test --release --locked -p clipnet-slint` theo target (trừ macOS Intel), rồi dùng `scripts/package-slint.ps1` và `cargo-packager` để tải bộ cài lên Actions dưới tên `clipnet-slint-<target>`.
+
+### 2.4 Versioning Tự động theo Commit (`scripts/resolve-build-version.mjs`)
 Để mỗi commit mới tạo ra bộ cài **luôn nâng cấp đè được** bản cũ trên hệ điều hành mà không làm bẩn `Cargo.lock` hay các manifest gốc:
 - **Build nhánh trong CI:** Pipeline dùng `fetch-depth: 0` và tính phiên bản theo công thức **`MAJOR.MINOR.<base_patch + git_commit_count>`**, sau đó truyền vào Tauri qua cờ `--config` tạm thời.
 - **Build local:** Mỗi lần chạy `npm run tauri:build` hoặc đóng gói Slint không chỉ định `-Version` sẽ cấp số patch lớn hơn số đã cấp trước đó trong checkout, ít nhất bằng `base_patch + git_commit_count`. Cách này áp dụng cả khi có thay đổi chưa commit và cả khi build lại cùng mã nguồn. Revision được lưu trong `target/build-version/revisions.json`, có khóa khi build đồng thời. Bản xem trước `--dry-run` không cấp số. Nếu build thất bại, số đã cấp vẫn được giữ để tránh trùng.
@@ -59,9 +64,9 @@ Chạy tự động khi **`push` lên `main`/`master`** (xuất GitHub Actions a
   - **Vì sao dùng số nguyên 3 phần (`0.1.<commit_count>`) thay vì `0.1.0-dev.<commit_count>` hoặc `+sha`?** Windows Installer / WiX (`.msi`) bỏ qua hậu tố pre-release/build metadata trong cơ chế `MajorUpgrade` (gây lỗi *"Another version is already installed"*), còn Debian `dpkg` coi `0.1.0-dev.6 < 0.1.0`. Dạng `MAJOR.MINOR.<base_patch + commit_count>` tăng đơn điệu và tương thích nâng cấp tại chỗ trên cả **`.deb`**, **`.msi`**, **`.exe` (NSIS)**, **`.AppImage`** và **`.dmg`**.
 - **Phát hành chính thức theo Tag (`refs/tags/vX.Y.Z`):**
   - Sử dụng chính xác phiên bản `X.Y.Z` của tag (và kiểm tra khớp với `Cargo.toml`, `package.json`, `src-tauri/tauri.conf.json`).
-  - Khi cắt release sau các bản build nhánh, hãy tăng `MINOR` (ví dụ `v0.2.0`) hoặc đặt `PATCH > <commit_count>` hiện tại để tag phát hành chính thức luôn có số phiên bản cao hơn các bản CI build trước đó.
+  - Khi cắt release sau các bản build nhánh, hãy tăng `MINOR` (ví dụ `v0.2.0`) hoặc đặt `PATCH` lớn hơn patch cao nhất đã phân phối để tag phát hành chính thức luôn có số phiên bản cao hơn các bản CI build trước đó.
 
-### 2.4 Security & Dependency Hygiene
+### 2.5 Security & Dependency Hygiene
 - **`.github/workflows/security.yml`:** Chạy lúc 03:00 UTC thứ Hai hàng tuần và mỗi khi thay đổi `Cargo.toml`, `Cargo.lock`, `package.json`, hoặc `package-lock.json` để kiểm tra `npm audit --audit-level=high` và `cargo audit`.
 - **`.github/dependabot.yml`:** Tạo PR cập nhật hàng tuần cho `cargo`, `npm`, `github-actions` và `docker` (nhóm bản vá minor/patch để giảm nhiễu PR).
 
@@ -69,7 +74,7 @@ Chạy tự động khi **`push` lên `main`/`master`** (xuất GitHub Actions a
 
 ## 3. Quy trình Phát hành Phiên bản Mới (`vX.Y.Z`)
 
-> **Lưu ý:** Chọn `X.Y.Z` cao hơn mọi build nhánh `MAJOR.MINOR.<base_patch + commit_count>` trước đó (khuyên dùng tăng `MINOR`, ví dụ từ `0.1.x` lên `0.2.0`, hoặc chọn `PATCH l?n h?n patch c?a build nh?nh tr??c ??` hiện tại) để OS installer nâng cấp sạch sẽ.
+> **Lưu ý:** Chọn `X.Y.Z` cao hơn mọi build nhánh `MAJOR.MINOR.<base_patch + commit_count>` trước đó (khuyên dùng tăng `MINOR`, ví dụ từ `0.1.x` lên `0.2.0`, hoặc chọn `PATCH` lớn hơn mọi patch đã phân phối trong cùng nhánh phiên bản) để OS installer nâng cấp sạch sẽ.
 
 1. Đồng bộ số phiên bản mới tại **cả 3 tệp**:
    - `Cargo.toml` (`[workspace.package].version`)
@@ -93,5 +98,5 @@ Chạy tự động khi **`push` lên `main`/`master`** (xuất GitHub Actions a
 - **Ubuntu 24.04 AppImage lỗi `strip` (`.relr.dyn`):** Do `linuxdeploy` dùng `strip` cũ không đọc được ELF `.relr.dyn` trên Ubuntu 24.04 — đã xử lý sẵn bằng `NO_STRIP: "true"` và `APPIMAGE_EXTRACT_AND_RUN: "1"`.
 - **macOS `bundle_dmg.sh` bị treo hoặc lỗi Finder AppleScript (`-1712`):** Đã xử lý bằng `CI: "true"` để bỏ qua bước dàn trang Finder tương tác trên runner headless.
 - **Rust TLS (`tokio-rustls`) dùng chung 1 crypto backend:** `Cargo.toml` tắt default feature `aws-lc-rs` của `tokio-rustls` và chỉ kích hoạt `ring`, giúp tránh lỗi CMake cross-compile trên Windows ARM64 (`aarch64-pc-windows-msvc`) và tăng tốc build Docker `linux/arm64`.
-- **Headless Docker build (`clipnet-hub`) lỗi `-lxcb`:** `x11rb` chỉ dùng `RustConnection` thuần Rust (`features = ["xfixes"]`, không bật `allow-unsafe-code`), nên không cần thư viện C `libxcb1-dev` trong Docker builder.
+- **Headless Docker build (`clipnet-hub`) lỗi `-lxcb`:** Hub độc lập tắt tính năng mặc định `client` của `clipnet-core`. Kiểm tra bằng `cargo tree -p clipnet-hub -e normal` để đảm bảo bản này không kéo theo backend clipboard.
 

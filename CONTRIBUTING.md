@@ -22,26 +22,34 @@ Thank you for your interest in contributing to **ClipboardNet**!
 Install JavaScript dependencies and launch the Tauri desktop app in dev mode:
 
 ```bash
-npm install
+npm ci
 npm run tauri dev
+```
+
+Run Slint with a temporary profile and sample history. Omit `-- --demo` to use the separate Slint profile and system clipboard.
+
+```bash
+cargo run --locked -p clipnet-slint -- --demo
 ```
 
 Run the standalone Hub / Relay server locally:
 
 ```bash
-cargo run -p clipnet-hub -- --bind 0.0.0.0:48220 --tls --cert-dir ./hub-certs
+cargo run -p clipnet-hub -- --bind 127.0.0.1:48220 --tls --cert-dir ./hub-certs
 ```
 
 ## Pre-PR Verification Checklist
 
-Before opening a pull request, run the exact checks enforced by CI:
+After `npm ci`, run the checks below from the repository root. Build the UI first to populate `dist/` for Tauri. CI runs TypeScript as part of the build and uses a stub `dist/index.html` in its separate Rust job.
 
 ```bash
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --locked
+node --test scripts/resolve-build-version.test.mjs
 npm run typecheck
 npm run build
+cargo fmt --all -- --check
+cargo check --locked -p clipnet-hub
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --locked
 ```
 
 If you modify `Dockerfile` or `docker-compose.yml`, also verify:
@@ -59,7 +67,7 @@ docker build -t clipnet-hub:local .
 
 ## Release Process
 
-Branch builds in CI and local `npm run tauri:build` automatically stamp packages as `MAJOR.MINOR.<base_patch + commit_count>` so OS installers upgrade cleanly on every commit.
+CI branch builds use `MAJOR.MINOR.<base_patch + commit_count>`. Local `npm run tauri:build` and unversioned Slint packages in a Git checkout also advance a checkout-specific counter in `target/build-version/revisions.json`. Preview the next version with `npm run version:resolve`. See [versioning and release workflows](docs/ci-cd-and-release.md) for overrides and tag builds.
 
 Releases are automated via `.github/workflows/release.yml` when pushing a version tag `vX.Y.Z` (choose a `MINOR` bump such as `v0.2.0`, or a `PATCH` greater than the last branch build patch, so formal releases always sort newer than branch builds):
 
@@ -74,5 +82,5 @@ Releases are automated via `.github/workflows/release.yml` when pushing a versio
    git tag -a vX.Y.Z -m "Release vX.Y.Z"
    git push origin main --tags
    ```
-4. GitHub Actions will verify version alignment, build all 6 release targets (Windows x86_64 `.msi`/`.exe`, Windows ARM64 `.exe`, Ubuntu/Debian x86_64 & ARM64 `.deb`/`.AppImage`, macOS ARM64 & x86_64 `.dmg`, plus standalone `clipnet-hub` binaries), generate `SHA256SUMS.txt`, push the multi-arch `clipnet-hub` image (`linux/amd64`, `linux/arm64`) to GHCR, and publish the GitHub Release.
+4. GitHub Actions will verify version alignment, build all 6 release targets (Windows x86_64 `.msi`/`.exe`, Windows ARM64 `.exe`, Ubuntu/Debian x86_64 & ARM64 `.deb`/`.AppImage`, macOS ARM64 & x86_64 `.dmg`, plus standalone `clipnet-hub` binaries), generate `SHA256SUMS.txt`, push the multi-arch `clipnet-hub` image (`linux/amd64`, `linux/arm64`) to GHCR, and publish the GitHub Release. The separate [Slint workflow](.github/workflows/slint-preview.yml) uploads installers to Actions artifacts.
 

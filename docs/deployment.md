@@ -6,7 +6,7 @@ Hướng dẫn chọn gói cài đặt theo từng hệ điều hành/kiến tr�
 
 ## 1. Gói Cài đặt Desktop & Binary Phát hành
 
-Các gói phát hành được build tự động qua GitHub Actions cho 6 cấu hình mục tiêu và tải về từ **GitHub Releases** (hoặc tab **Actions** trên nhánh `main`):
+Các gói Tauri và Hub được build tự động qua GitHub Actions cho 6 cấu hình mục tiêu và tải về từ **GitHub Releases** (hoặc tab **Actions** trên nhánh `main`):
 
 | Nền tảng | Kiến trúc | Tệp Desktop Installer | Binary Hub Độc lập | Ghi chú Cài đặt |
 | :--- | :--- | :--- | :--- | :--- |
@@ -18,6 +18,8 @@ Các gói phát hành được build tự động qua GitHub Actions cho 6 cấu
 | **macOS 11+** | Intel (`x86_64`) | `*_x64.dmg` | `clipnet-hub-macos-x86_64` | Kéo `ClipboardNet.app` vào `/Applications` |
 
 > **Lưu ý trên macOS đối với bản phát hành mã nguồn mở chưa ký Apple Developer ID:** Nếu macOS báo ứng dụng từ nhà phát triển chưa xác định khi mở lần đầu, vào **System Settings -> Privacy & Security -> Open Anyway** (hoặc chạy `xattr -dr com.apple.quarantine /Applications/ClipboardNet.app`).
+
+Bộ cài Slint nằm trong artifact `clipnet-slint-*` của [workflow riêng](../.github/workflows/slint-preview.yml). Xem [cách chạy song song và phân biệt hồ sơ](ram-usage.md).
 
 ### Lưu ý theo Hệ điều hành Desktop
 
@@ -82,17 +84,19 @@ docker run -d \
 | `--bind` | `CLIPNET_BIND` | `0.0.0.0:48220` | Địa chỉ IP và cổng lắng nghe |
 | `--tls` | `CLIPNET_TLS` | `false` (`true` trong Docker) | Bật HTTPS/WSS và tự sinh chứng chỉ self-signed (`hub-cert.pem`, `hub-key.pem`) |
 | `--cert-dir` | `CLIPNET_CERT_DIR` | `./certs` (`/certs` trong Docker) | Thư mục lưu và đọc cặp chứng chỉ TLS |
-| `--secret` | `CLIPNET_SECRET` | Không đặt | Khóa bí mật bắt buộc cho client kết nối `/ws/hub` |
+| `--secret` | `CLIPNET_SECRET` | Không đặt | Nếu cấu hình, client `/ws/hub` phải xác thực bằng khóa này. Không áp dụng cho `/ws/relay/{room_id}` |
 | `--name` | `CLIPNET_NAME` | `ClipboardNet Hub` | Tên hiển thị trong `Welcome` frame và `/health` |
 
 ### 3.4 Bảng Cổng Firewall & Kiểm tra Sức khỏe
 
 | Cổng | Giao thức | Thành phần sử dụng | Mục đích |
 | :--- | :--- | :--- | :--- |
-| `48215` | TCP (WS) | Desktop App (LAN Listener) | Kết nối P2P trực tiếp `/ws/p2p` & ghép đôi PIN |
+| `48215` | TCP (WS) | Tauri (LAN Listener) | Kết nối P2P trực tiếp `/ws/p2p` & ghép đôi PIN |
+| `48217` | TCP (WS) | Slint (LAN Listener) | Kết nối P2P và ghép đôi PIN |
 | `48216` | UDP | Desktop App (Discovery) | Phát & nhận beacon khám phá mạng LAN (`CLIPNET1`) |
 | `5353` | UDP Multicast | Desktop App (mDNS) | Dịch vụ `_clipnet._tcp.local.` trên LAN |
-| `48220` | TCP (HTTPS/WSS) | Embedded Hub & `clipnet-hub` | Endpoint `/health`, `/ws/hub`, `/ws/relay/{room_id}` |
+| `48220` | TCP (HTTPS/WSS) | Hub tích hợp Tauri & `clipnet-hub` | Endpoint `/health`, `/ws/hub`, `/ws/relay/{room_id}` |
+| `48221` | TCP (HTTPS/WSS) | Hub tích hợp Slint | Cùng endpoint với Hub tích hợp Tauri |
 
 Kiểm tra endpoint `/health`:
 

@@ -10,17 +10,20 @@ Chào mừng đến với trung tâm tài liệu của **ClipboardNet** — ứn
 | [Giao thức, Mã hóa & Bảo mật](protocol-and-security.md) | Đặc tả `WireFrame` & `SyncPayload`, sơ đồ dẫn xuất khóa `HKDF-SHA256`, TLS Cert Pinning, Zero-Knowledge WAN Relay, lọc dữ liệu nhạy cảm | Security Reviewer, Developer |
 | [Cài đặt Đa nền tảng & Tự host Hub](deployment.md) | Hướng dẫn cài đặt trên Windows/Ubuntu/macOS, sơ đồ chọn mô hình mạng, triển khai `clipnet-hub` CLI & Docker Compose đa kiến trúc | Người dùng, DevOps / Sysadmin |
 | [Pipeline CI/CD & Đóng gói Release](ci-cd-and-release.md) | Đồ hình CI/CD GitHub Actions, ma trận build 6 target + Docker multi-arch, quy trình phát hành `vX.Y.Z` & `SHA256SUMS.txt` | Maintainer, Release Engineer |
+| [RAM và hai bản desktop](ram-usage.md) | Số đo trên Windows, vòng đời WebView, cách chạy và đóng gói Slint riêng | Developer, Maintainer |
 
 ## Tổng quan Kiến trúc & Nền tảng Hỗ trợ
 
 ```mermaid
 flowchart LR
     Docs["Tai lieu ClipboardNet"] --> C1["Cap 1: System Context & 6 Network Modes"]
-    Docs --> C2["Cap 2: Desktop Tauri Process & Docker Hub"]
+    Docs --> C2["Cap 2: Desktop Tauri / Slint & Docker Hub"]
     Docs --> C3["Cap 3: clipnet-core & React Components"]
     Docs --> C4["Cap 4: Runtime Sequences & State Machines"]
     Docs --> Ops["Trien khai & CI/CD 6-Target Matrix"]
 ```
+
+Bảng dưới đây liệt kê các gói của workflow Release. Bộ cài Slint nằm trong artifact riêng của workflow ClipboardNet Slint.
 
 | Nền tảng | Kiến trúc | Clipboard Backend | Định dạng Phát hành |
 | :--- | :--- | :--- | :--- |

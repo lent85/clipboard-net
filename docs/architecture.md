@@ -4,6 +4,8 @@ Tài liệu này mô tả kiến trúc **ClipboardNet** theo mô hình phân c�
 
 ---
 
+Cả hai ứng dụng desktop gọi `SyncEngine` trong `crates/clipnet-core` và dùng `DesktopHubProvider` từ `crates/clipnet-hub/src/embedded.rs`. Các cổng và sơ đồ giao diện bên dưới mô tả bản Tauri. Bản [Slint](../crates/clipnet-slint) dùng hồ sơ riêng, mặc định nghe P2P trên TCP 48217 và Hub trên TCP 48221. Hai bản cùng dùng UDP 48216 và mDNS để khám phá LAN.
+
 ## Cấp 1 — System Context & 6 Phương thức Kết nối Mạng
 
 Ở mức tổng thể, mỗi thiết bị chạy ứng dụng desktop `ClipboardNet` đóng vai trò một node ngang hàng có danh tính mật mã riêng (`device_id`, `identity_key_hex`, `fingerprint`). Các node có thể đồng bộ trực tiếp hoặc đi qua trung gian tùy bối cảnh mạng:
@@ -51,7 +53,7 @@ flowchart TB
 | **2** | **Direct Peer** | Kết nối thẳng tới IP/Hostname hoặc VPN mesh (Tailscale, WireGuard, ZeroTier) | `shared_secret` (salt `clipnet-peer-v1`) |
 | **3** | **Embedded Hub** | 1 máy desktop bật `HubServer` nội bộ trên `:48220` và tự kết nối qua `127.0.0.1` | `room_secret` của Hub (salt `clipnet-hub-v1`) |
 | **4** | **External `clipnet-hub`** | Server Rust độc lập hoặc Docker container chạy trên VPS/NAS | `room_secret` + `auth_proof` SHA-256 |
-| **5** | **WAN Relay Room** | Định tuyến theo `room_id = SHA-256("clipnet-room-id-v1:" + room_code)[..16]` | `room_code` (server không giải mã được payload) |
+| **5** | **WAN Relay Room** | Định tuyến theo `room_id = SHA-256("clipnet-room-id-v1:" + room_code.trim())[..16]` | `room_code` (server không giải mã được payload) |
 | **6** | **SSH Tunnel** | Tiến trình con `ssh -N -L 127.0.0.1:<port>:<remote>` nối tới Hub nội bộ sau firewall | `room_secret` của Hub đích |
 
 ---
@@ -64,10 +66,10 @@ Sơ đồ cấp 2 thể hiện ranh giới giữa giao diện **WebView (React 1
 flowchart LR
     subgraph DesktopApp["Tien trinh Desktop Tauri v2 (clipboard-net)"]
         UI["React 19 + TypeScript + Tailwind v4 (WebView)"]
-        IPC["Tauri IPC Layer (35 Commands & 5 Event Streams)"]
+        IPC["Tauri IPC (commands.rs + lib.rs)"]
         TRAY["TrayController & OS Desktop Notifications"]
         CORE["SyncEngine Runtime (clipnet-core / Tokio)"]
-        ADAPTER["ClipnetEmbeddedHubProvider (Optional Local Hub)"]
+        ADAPTER["DesktopHubProvider (clipnet-hub/embedded.rs)"]
     end
 
     subgraph OSNative["He dieu hanh & Clipboard Native"]
@@ -145,12 +147,11 @@ flowchart TB
     P2P --> CR
     HS --> PR
     HS --> CR
-    HS --> WSC
     HS --> TLS
     HS --> SIG
 ```
 
-### 3b. Cấu trúc Thành phần Giao diện Frontend (`src/`)
+### 3b. Giao diện Tauri (`src/`)
 
 ```mermaid
 flowchart LR
@@ -162,12 +163,18 @@ flowchart LR
     APP --> DEV["DevicesView.tsx (Paired Peers, Discovered LAN, PIN Pairing)"]
     APP --> CON["ConnectionsView.tsx (Embedded Hub + 4 Profile Editors + Test)"]
     APP --> SET["SettingsView.tsx (Formats, Privacy Regex, Theme, Autostart, Diagnostics)"]
+    TOP --> PP["PendingPairsPanel.tsx (Pair Requests)"]
+    DEV --> PP
     APP --> QRM["QrCodeModal.tsx (Share & Import clipnet:// URI)"]
     APP --> TST["ToastStack.tsx (Live Toast Notifications)"]
     APP -.-> API["api.ts & types.ts (Typed Tauri invoke() Bridge)"]
 ```
 
 ---
+
+### 3c. Giao diện Slint (`crates/clipnet-slint/`)
+
+`build.rs` biên dịch `ui/history.slint`. Khi khởi động, `src/main.rs` chọn hồ sơ, lấy khóa tiến trình và chạy engine trên Tokio. `src/desktop.rs` nối các callback với tác vụ trong `src/jobs.rs`. `src/view.rs`, `src/history.rs` và `src/forms.rs` cập nhật giao diện. Các thao tác này gọi Rust trực tiếp, không qua IPC của Tauri.
 
 ## Cấp 4 — Runtime Sequence & State Machines
 
@@ -211,11 +218,11 @@ sequenceDiagram
     A->>B: WebSocket /ws/p2p + WireFrame::PairRequest(device_id, fp, nonce_a)
     B->>B: Sinh ma PIN 6 chu so + nonce_b, hien thi IncomingPairUi tren UI
     B-->>A: WireFrame::PairChallenge(device_id, fp, nonce_b, requires_pin=true)
-    Note over A,B: Nguoi dung tren May B bam Accept va doc PIN 6 so nhap vao May A
+    Note over A,B: Nguoi dung tren May B chon Require PIN va doc PIN 6 so nhap vao May A
     A->>A: pair_key = derive_pairing_key(pin, nonce_a, nonce_b)
     A->>A: Sinh random 32-byte shared_secret + encrypt bang pair_key
     A->>B: WireFrame::PairConfirm(encrypted_secret)
-    B->>B: Giai ma PairConfirm bang pair_key (neu sai PIN -> AUTH/DECRYPT fail)
+    B->>B: Giai ma PairConfirm bang pair_key (sai PIN co the thu lai neu con luot)
     B->>B: Luu TrustedPeer (Device A + shared_secret) vao config.json
     B-->>A: WireFrame::PairResult(accepted=true, peer_secret_encrypted)
     A->>A: Luu TrustedPeer (Device B + shared_secret) & thiet lap kenh E2EE
@@ -229,20 +236,23 @@ sequenceDiagram
     participant B as SyncEngine B (Receiver)
 
     A->>A: collect_source_files() + tinh SHA-256 tung file (toi da 500 file)
-    A->>B: SyncPayload::FileOffer(transfer_id, manifest[], total_bytes)
+    A->>B: SyncPayload::FileOffer(transfer_id, files[], total_bytes)
     alt total_bytes <= max_auto_sync_mb (mac dinh 25 MB)
-        B->>B: Tu dong chap nhan & mo tep tam .part
+        B->>B: Tu dong chap nhan
         B-->>A: SyncPayload::FileAccept(transfer_id)
     else total_bytes > max_auto_sync_mb
         B->>B: Trang thai PendingApproval (hien nut Approve/Reject tren UI)
         B-->>A: SyncPayload::FileAccept (sau khi nguoi dung xac nhan)
     end
     loop Moi chunk 256 KB
-        A->>B: SyncPayload::FileChunk(transfer_id, file_index, offset, data_b64, is_last)
-        B->>B: Ghi .part + cap nhat speed_bps & ETA
+        A->>B: SyncPayload::FileChunk(transfer_id, file_index, offset, data_b64, is_last_of_file)
+        B->>B: Ghi .part + cap nhat toc do va ETA
+        opt Chunk cuoi cua tep
+            B->>B: Kiem tra dung luong va SHA-256, doi ten .part thanh tep dich
+        end
     end
-    B->>B: Kiem tra dung luong + SHA-256 tung tep, rename .part -> tep dich
-    B-->>A: SyncPayload::FileComplete(transfer_id, ok=true)
+    A->>B: SyncPayload::FileComplete(transfer_id, ok=true)
+    B->>B: Kiem tra tat ca tep da hoan tat
     B->>B: AntiEchoGuard.record(files_hash) + SetClipboard(Files) + HistoryStore
 ```
 

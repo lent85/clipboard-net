@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Configured `tokio-rustls` with `ring` only (`default-features = false`) to eliminate unused `aws-lc-rs` native CMake compilation across cross-architecture builds.
 
+### Fixed
+- Updated pairing prompts to describe the required six-digit PIN and distinguish LAN pairing from Hub invite import.
+- Made the Ubuntu build script executable as shown in its usage examples.
+
 ## [0.1.0] - 2026-11-23
 
 ### Added

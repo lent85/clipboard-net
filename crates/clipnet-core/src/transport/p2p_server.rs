@@ -4,7 +4,7 @@ use crate::crypto::{
     compute_auth_proof, decrypt_bytes, derive_key, derive_pairing_key, encrypt_bytes,
     generate_nonce_hex, generate_pin, DeviceIdentity, EncryptedEnvelope,
 };
-use crate::protocol::{PeerInfo, SyncPayload, WireFrame, PROTOCOL_VERSION};
+use crate::protocol::{PeerInfo, SyncPayload, WireFrame};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
 use axum::response::IntoResponse;
@@ -24,7 +24,6 @@ use uuid::Uuid;
 
 pub const PAIR_TIMEOUT_SECS: u64 = 180;
 pub const MAX_PIN_ATTEMPTS: u8 = 5;
-pub const DIRECT_PAIR_KEY_TOKEN: &str = "CLIPNET_DIRECT_ACCEPT_V1";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -409,25 +408,18 @@ async fn handle_pair_flow(
             let mut pending = state.pending_pairs.lock().await;
             pending.get_mut(&request_id).map(|p| {
                 let act = p.action;
-                let notify_pin =
-                    act == Some(PairResponseAction::RequirePin) && !p.pin_mode_notified;
-                if notify_pin {
-                    p.pin_mode_notified = true;
-                }
                 let env = if act == Some(PairResponseAction::RequirePin) {
+                    p.pin_mode_notified = true;
                     p.confirm_envelope.take()
                 } else {
                     None
                 };
-                (act, notify_pin, env, p.pin_attempts, p.deadline)
+                (act, env, p.pin_attempts, p.deadline)
             })
         };
-        let Some((action, should_notify_pin, confirm_opt, attempts, current_deadline)) = eval
-        else {
+        let Some((action, confirm_opt, attempts, current_deadline)) = eval else {
             break;
         };
-
-        let _ = should_notify_pin;
 
         match action {
             Some(PairResponseAction::Reject) => {
@@ -725,7 +717,6 @@ async fn run_authenticated_p2p_session(
             peer_info.device_name
         ),
     });
-    let _ = PROTOCOL_VERSION;
 }
 
 async fn send_session_message(

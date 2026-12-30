@@ -26,16 +26,8 @@ Hai mẫu ngắn chưa đủ kết luận có rò rỉ bộ nhớ. Chưa đo ri�
 ## Vì sao build bằng Rust vẫn có chi phí này?
 
 1. [Cấu hình Tauri](../src-tauri/tauri.conf.json) khai báo cửa sổ `main` 1080 × 720. Bản đóng gói dùng frontend từ `dist`. Rust chạy engine và quản lý cửa sổ, còn Windows chạy WebView2 để thực thi JavaScript và vẽ giao diện. Riêng GPU và renderer chiếm 79,34 MiB RAM riêng ở mẫu đầu. Tinh chỉnh Cargo để giảm kích thước file thực thi ít có khả năng tác động đến hai tiến trình này.
-2. [Cấu hình mặc định](../crates/clipnet-core/src/config.rs) bật `minimize_to_tray`. Trong [lib.rs](../src-tauri/src/lib.rs), khi đóng, ứng dụng gọi `prevent_close()` rồi `hide()`. Khi khởi động thu nhỏ, app cũng ẩn cửa sổ đã tạo. [Tray](../src-tauri/src/tray.rs) tìm lại cửa sổ có sẵn. Vì vậy WebView có thể tiếp tục giữ bộ nhớ khi người dùng chỉ cần đồng bộ.
+2. Các số đo trên chỉ áp dụng cho bản Tauri đã đo. Trong bản hiện tại, [cấu hình mặc định](../crates/clipnet-core/src/config.rs) bật cả `minimize_to_tray` và `release_webview_on_close`. [Host Tauri](../src-tauri/src/lib.rs) cho phép đóng cửa sổ khi thu xuống khay. [main_window.rs](../src-tauri/src/main_window.rs) tạo lại cửa sổ khi cần. Nếu tắt giải phóng WebView, ứng dụng ẩn cửa sổ để giữ trạng thái giao diện.
 3. **Lịch sử có thể làm tăng đỉnh RAM khi có tải.** [HistoryStore](../crates/clipnet-core/src/history.rs) lưu PNG gốc trên đĩa nhưng giữ thumbnail dạng data URL và văn bản thường tới 128 KiB mỗi mục trong RAM. Mặc định 100 mục chưa ghim có thể chứa 12,5 MiB văn bản nếu mỗi mục đều sát ngưỡng. Mục ghim nằm ngoài giới hạn này. [Engine](../crates/clipnet-core/src/engine.rs) sao chép danh sách qua `history.list()`, Tauri gửi toàn bộ qua `clipnet://history`, rồi [React](../src/App.tsx) giữ danh sách trong state. Khi cập nhật, nhiều bản dữ liệu có thể cùng tồn tại. Chưa có bằng chứng lịch sử gây ra mức nền đã đo.
-
-## Giải pháp theo thứ tự ưu tiên
-
-| Ưu tiên | Thay đổi đề xuất | Điều cần kiểm tra |
-|---|---|---|
-| 1. Giảm RAM khi chạy nền | Khi khởi động thu nhỏ, hoãn tạo `main` đến lần mở đầu tiên. Khi đóng xuống tray, thử hủy cửa sổ sau 30 giây ẩn liên tục. Hủy bộ đếm nếu người dùng mở lại. Giữ engine, tray và khóa single-instance trong Rust. | Tạo lại cửa sổ nếu chưa có trong `show_main_window`. Chặn thoát do đóng cửa sổ cuối khi còn chạy nền, vẫn cho phép Quit và đóng hẳn khi tắt tùy chọn tray. Đo độ trễ mở lại và lưu trạng thái giao diện cần thiết. |
-| 2. Nếu cần mở lại tức thì | Giữ cửa sổ và thử đặt `MemoryUsageTargetLevel.Low` khi ẩn, trả về `Normal` khi hiện nếu runtime và binding Windows hỗ trợ. Dừng truy vấn IP mỗi 4 giây ở tab Connections khi ẩn. | So sánh độc lập với phương án 1. Mức Low chỉ là gợi ý cho WebView2. Xem [khuyến nghị của Microsoft](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/performance). |
-| 3. Giảm đỉnh RAM khi đồng bộ | Gửi ID và loại thay đổi thay cho toàn bộ lịch sử. Tải theo trang, chỉ lấy thumbnail đang hiển thị và nội dung đầy đủ khi cần. Khi mở lại, lấy trạng thái mới từ Rust. | Kiểm tra ghim, xóa, sao chép và gửi lại. Nếu UI vắng mặt, giữ yêu cầu ghép đôi trong engine và mở đúng màn hình từ thông báo hoặc tray. |
 
 ## Cách đo lại
 
@@ -62,12 +54,12 @@ foreach ($metric in 'WorkingSet','WorkingSetPrivate','PrivateBytes') {
 
 So sánh bản release trước và sau từng thay đổi trên cùng máy, cùng lịch sử và cùng số thiết bị. Lấy mẫu mỗi 5 giây, ghi trung vị và đỉnh từng giai đoạn.
 
-1. Mở UI 2 phút, ẩn xuống tray 5 phút, rồi thử khởi động trực tiếp ở tray. Với phương án 1, kiểm tra có còn tiến trình WebView2 con sau thời gian chờ không.
+1. Mở UI 2 phút, ẩn xuống tray 5 phút, rồi thử khởi động trực tiếp ở tray. Khi bật giải phóng WebView, kiểm tra xem còn tiến trình WebView2 con sau thời gian chờ hay không.
 2. Khi đang ẩn, thử đồng bộ hai chiều, nhận yêu cầu ghép đôi và mở lại bằng tray hoặc chạy app lần hai. Kiểm tra lịch sử mới nhất, thời gian mở và lệnh Quit.
-3. Lặp 20 lần mở và đóng, chờ qua thời gian hủy mỗi lần. Theo dõi số PID và private bytes sau khi ổn định. Nếu tăng liên tục với dữ liệu cố định, khoanh vùng tiến trình tăng để phân tích heap.
+3. Lặp 20 lần mở và đóng, chờ tiến trình WebView2 ổn định sau mỗi lần đóng. Theo dõi số PID và private bytes sau khi ổn định. Nếu tăng liên tục với dữ liệu cố định, khoanh vùng tiến trình tăng để phân tích heap.
 4. Chạy riêng với 100 đoạn văn bản khác nhau, ảnh lớn và truyền tệp. So sánh đỉnh khi xử lý với mức sau 5 phút nghỉ để phân biệt cấp phát tạm thời và dữ liệu còn giữ.
 
-Tiêu chí chọn phương án là giảm được trung vị RAM riêng lúc ẩn, không tăng dần qua các lần mở lại và vẫn đồng bộ nền bình thường. Chưa có số đo sau tối ưu để cam kết mức tiết kiệm.
+So sánh trung vị RAM riêng lúc thu xuống khay và kiểm tra mức sử dụng qua các lần mở lại. Chưa có số đo Tauri trên cùng tải với cả hai trạng thái của tùy chọn giải phóng WebView.
 
 ## Tùy chọn giải phóng WebView trong bản Tauri
 
@@ -77,24 +69,9 @@ Mở lại từ khay, chạy app lần hai hoặc mở lại từ Dock trên mac
 
 Để kiểm tra thay đổi, mở Tauri, đóng xuống khay và đo cây tiến trình theo quy trình trên. Kiểm tra đồng bộ trong lúc cửa sổ đóng, mở lại bằng menu **Pair Requests**, rồi thử tắt tùy chọn để xác nhận WebView được giữ lại. WebView2 có thể cần một khoảng thời gian để dọn tiến trình sau khi cửa sổ đóng.
 
-## Nếu bỏ hẳn WebView và tự vẽ giao diện
+## So sánh với bản Slint
 
-Hướng này đáng thử nếu muốn giảm RAM **cả khi cửa sổ đang mở**. Ở mẫu đầu, WebView2 chiếm 112,04 MiB RAM riêng. Thay WebView sẽ bỏ các tiến trình đó nhưng giao diện mới vẫn cần bộ nhớ cho font, ảnh, vùng đệm vẽ và có thể cả driver GPU. Không thể lấy 5,44 MiB của tiến trình chính hiện tại làm dự báo cho toàn bộ app mới.
-
-| Phương án | Lợi ích cho ClipboardNet | Đánh đổi |
-|---|---|---|
-| [Slint với winit-software](https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backend_winit/) | Rust xử lý sự kiện, giao diện khai báo bằng Slint. Vẽ bằng CPU trên Windows, macOS và Linux. Phù hợp để thử trước với giao diện chủ yếu là danh sách và biểu mẫu. | Viết lại layout và theme. Đo CPU khi cuộn ảnh và cập nhật tiến độ. Kiểm tra điều kiện giấy phép trước khi phân phối. |
-| [egui với eframe](https://github.com/emilk/egui/blob/main/crates/eframe/README.md) | Viết cả giao diện bằng Rust, dựng nhanh bản thử nghiệm. Có thể so sánh hai backend wgpu và glow. | Cần tùy biến để giữ diện mạo hiện tại và đo bộ nhớ đồ họa. Chỉ yêu cầu vẽ lại khi dữ liệu hoặc tương tác thay đổi. |
-| Tự vẽ từ đầu với winit và thư viện đồ họa | Kiểm soát cách vẽ và bộ nhớ đệm. | Phải tự xử lý nhiều phần của ô nhập liệu, bộ gõ tiếng Việt, focus bàn phím, DPI và khả năng tiếp cận. Chi phí bảo trì cao cho một tiện ích clipboard. |
-
-**Cách thử ít rủi ro** là thêm một ứng dụng mẫu độc lập trong workspace, dùng lại [clipnet-core](../crates/clipnet-core) và [clipnet-hub](../crates/clipnet-hub). Chạy lần lượt từng bản để tránh hai engine cùng theo dõi clipboard.
-
-1. Dựng màn hình lịch sử 1080 × 720 bằng Slint, có 100 mục, thumbnail, tìm kiếm và sao chép. Thử `SLINT_BACKEND=winit-software` với renderer tương ứng đã bật khi build. Nếu yêu cầu toàn bộ UI viết bằng Rust, chọn egui cho cùng bài thử.
-2. Giữ engine trên Tokio. Chuyển sự kiện cần thiết sang luồng UI qua kênh có giới hạn, gộp cập nhật tiến độ và chỉ nạp ảnh đang hiển thị. Tránh gọi tác vụ mạng hoặc giải mã ảnh trên luồng vẽ.
-3. So sánh với Tauri hiện tại và Tauri hủy WebView khi ẩn theo quy trình trên. Đo thêm CPU lúc nghỉ, độ mượt khi cuộn, nhập tiếng Việt và thời gian mở từ tray. Ghi riêng các tính năng bản mẫu còn thiếu để tránh quy nhầm chênh lệch RAM cho renderer.
-4. Chỉ chuyển toàn bộ sau khi đo được lợi ích. [commands.rs](../src-tauri/src/commands.rs) có 37 lệnh Tauri, nhiều lệnh chỉ bọc lời gọi engine. Có thể tái sử dụng logic này. Cần thay phần tích hợp tray, single-instance, tự khởi động, thông báo, hộp thoại, mở tệp, kéo thả, QR và quy trình đóng gói trong [ứng dụng desktop](../src-tauri/Cargo.toml).
-
-Nếu app chủ yếu chạy dưới tray và phương án hủy WebView đã đạt mục tiêu RAM nền, giữ Tauri sẽ tránh chi phí viết lại UI. Nếu RAM lúc mở vẫn là vấn đề, dùng kết quả đo bản mẫu để quyết định chuyển.
+Bản Slint dùng chung engine Rust và vẽ giao diện bằng CPU. Khi so sánh với Tauri, chạy lần lượt từng bản với cùng tải và đo riêng lúc mở cửa sổ và lúc thu xuống khay. Ghi thêm mức sử dụng CPU, độ mượt khi cuộn và thời gian mở lại.
 
 ### Chạy bản Slint
 

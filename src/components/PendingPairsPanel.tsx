@@ -1,14 +1,7 @@
 import { useEffect, useState } from "react";
 import { Clock, KeyRound, X } from "lucide-react";
 import type { IncomingPairUi, PairResponseAction } from "../types";
-import { osLabel } from "../api";
-
-function formatCountdown(expiresAtMs: number, nowMs: number): string {
-  const secs = Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000));
-  const mins = Math.floor(secs / 60);
-  const rem = secs % 60;
-  return `${mins}:${rem.toString().padStart(2, "0")}`;
-}
+import { formatCountdown, osLabel } from "../api";
 
 interface CardProps {
   request: IncomingPairUi;

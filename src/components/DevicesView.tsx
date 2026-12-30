@@ -19,7 +19,7 @@ import type {
   SyncDirection,
   TelemetrySnapshot,
 } from "../types";
-import { formatBytes, osLabel } from "../api";
+import { formatBytes, formatCountdown, osLabel } from "../api";
 import { CustomSelect } from "./CustomSelect";
 import { IncomingPairCard } from "./PendingPairsPanel";
 
@@ -40,13 +40,6 @@ interface Props {
   onRevokePeer: (deviceId: string) => Promise<void>;
   onReconnectLanPeer: (deviceId: string) => Promise<void>;
   onPingPeers: () => Promise<void>;
-}
-
-function formatCountdown(expiresAtMs: number, nowMs: number): string {
-  const secs = Math.max(0, Math.ceil((expiresAtMs - nowMs) / 1000));
-  const mins = Math.floor(secs / 60);
-  const rem = secs % 60;
-  return `${mins}:${rem.toString().padStart(2, "0")}`;
 }
 
 export function DevicesView({
@@ -145,7 +138,7 @@ export function DevicesView({
               Pending Pair Requests ({incomingPairs.length})
             </h2>
             <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Accept directly or issue a 6-digit PIN
+              Issue a 6-digit PIN or reject the request
             </span>
           </div>
           {incomingPairs.map((req) => (
@@ -474,7 +467,7 @@ export function DevicesView({
                   </p>
                   <p className="mt-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
                     Open <strong>Pair Requests</strong> on {outboundPair.target_name} and choose{" "}
-                    <strong>Accept Now</strong> (instant) or <strong>Require PIN</strong>.
+                    <strong>Require PIN</strong>.
                   </p>
                 </div>
                 <div className="mt-4 flex justify-end">
@@ -494,8 +487,8 @@ export function DevicesView({
               outboundPair.state === "verifying") && (
               <>
                 <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-                  {outboundPair.target_name} requested PIN verification. Enter the 6-digit PIN shown
-                  in its <strong>Pair Requests</strong> menu:
+                  On {outboundPair.target_name}, open <strong>Pair Requests</strong> and select{" "}
+                  <strong>Require PIN</strong>. Enter the 6-digit PIN here.
                 </p>
                 <input
                   autoFocus

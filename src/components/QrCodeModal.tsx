@@ -70,7 +70,9 @@ export function QrCodeModal({ open, shareUri, onClose, onImportUri }: Props) {
             />
           )}
           <p className="mt-3 text-center text-xs text-slate-500 dark:text-slate-400">
-            Share this invite URI with your other Ubuntu or Windows machine for instant setup.
+            {shareUri.startsWith("clipnet://pair?")
+              ? "For LAN pairing, use Devices on the other device and verify the 6-digit PIN."
+              : "This invite contains the Hub secret. Share it only with trusted devices."}
           </p>
           <div className="mt-2.5 flex w-full items-center gap-2">
             <input
