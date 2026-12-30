@@ -3,6 +3,7 @@ use directories::ProjectDirs;
 
 pub const APP_NAME: &str = "ClipboardNet GPUI";
 pub const APP_ID: &str = "io.clipboardnet.gpui";
+pub const APP_VERSION: &str = env!("CLIPNET_APP_VERSION");
 const LISTEN_PORT: u16 = 48219;
 const HUB_PORT: u16 = 48222;
 
@@ -34,6 +35,12 @@ pub fn initialize(paths: &AppPaths) -> Result<(), ConfigError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_version_is_populated_semver() {
+        assert!(!APP_VERSION.is_empty());
+        assert!(APP_VERSION.split('.').count() >= 3);
+    }
 
     #[test]
     fn gpui_profile_is_isolated_from_tauri_and_slint_profiles() {

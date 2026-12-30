@@ -392,7 +392,7 @@ pub fn render_sidebar(view: &MainView, p: Palette, cx: &mut Context<MainView>) -
                                                 .bg(p.raised)
                                                 .text_xs()
                                                 .text_color(p.muted)
-                                                .child(concat!("v", env!("CARGO_PKG_VERSION"))),
+                                                .child(format!("v{}", crate::profile::APP_VERSION)),
                                         ),
                                 )
                                 .child(

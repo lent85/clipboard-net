@@ -95,8 +95,10 @@ if ($DryRun) {
 
 $packager = Resolve-CargoPackager
 $sourceBinary = if ($BinaryPath) { (Resolve-Path -LiteralPath $BinaryPath).Path }
+$prevBuildVersion = $env:CLIPNET_BUILD_VERSION
 Push-Location $root
 try {
+    $env:CLIPNET_BUILD_VERSION = $Version
     if (-not $sourceBinary) {
         $cargoCmd = Resolve-CargoCommand $Toolchain
         $cargoArgs = @()
@@ -116,5 +118,10 @@ try {
     & $packager --config $configPath
     if ($LASTEXITCODE -ne 0) { throw "cargo-packager failed with exit code $LASTEXITCODE" }
 } finally {
+    if ($null -eq $prevBuildVersion) {
+        Remove-Item Env:CLIPNET_BUILD_VERSION -ErrorAction SilentlyContinue
+    } else {
+        $env:CLIPNET_BUILD_VERSION = $prevBuildVersion
+    }
     Pop-Location
 }

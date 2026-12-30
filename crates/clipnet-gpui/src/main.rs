@@ -44,8 +44,12 @@ fn run() -> Result<(), Box<dyn Error>> {
         match arg.as_str() {
             "--demo" => demo = true,
             "--minimized" => minimized = true,
+            "--version" | "-V" => {
+                println!("{} {}", profile::APP_NAME, profile::APP_VERSION);
+                return Ok(());
+            }
             "--help" | "-h" => {
-                println!("Usage: clipnet-gpui [--demo] [--minimized]");
+                println!("Usage: clipnet-gpui [--demo] [--minimized] [--version]");
                 return Ok(());
             }
             _ => return Err(format!("Unrecognized argument: {arg}").into()),
